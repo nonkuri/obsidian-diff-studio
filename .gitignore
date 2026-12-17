@@ -1,0 +1,14 @@
+# Local Claude Code settings (machine-specific)
+.claude/settings.local.json
+
+# Dependencies and build output
+node_modules/
+main.js
+*.js.map
+
+# Obsidian plugin user settings
+data.json
+
+# OS files
+.DS_Store
+Thumbs.db
