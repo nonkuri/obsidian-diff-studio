@@ -1,0 +1,25 @@
+{
+  "devDependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.13",
+    "@playwright/test": "^1.66.0",
+    "@types/node": "^24.19.5",
+    "diff": "^9.0.0",
+    "esbuild": "^0.28.2",
+    "obsidian": "^1.16.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^5.9.3"
+  },
+  "name": "diff-studio",
+  "version": "0.1.0",
+  "scripts": {
+    "build": "tsc --noEmit && node build.mjs",
+    "test": "tsx --test test/*.test.ts",
+    "dev": "node build.mjs",
+    "test:obsidian": "node test/obsidian.mjs"
+  },
+  "private": true
+}

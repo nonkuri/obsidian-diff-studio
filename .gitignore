@@ -12,3 +12,6 @@ data.json
 # OS files
 .DS_Store
 Thumbs.db
+
+# Packaged desktop plugin
+diff-studio.zip

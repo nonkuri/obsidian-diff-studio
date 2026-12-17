@@ -1,0 +1,234 @@
+.workspace-leaf-content .view-content.ds-root,
+.ds-preview .modal-content {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+.modal.ds-preview {
+  width: 90vw;
+  height: 85vh;
+}
+.ds-preview .modal-content {
+  flex: 1;
+}
+.ds-header {
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--background-modifier-border);
+  font-size: var(--font-ui-small);
+  max-height: 45%;
+  overflow: auto;
+}
+.ds-controls,
+.ds-info,
+.ds-messages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ds-controls strong {
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+.ds-controls select {
+  max-width: min(230px, 45%);
+  text-overflow: ellipsis;
+}
+.ds-controls button,
+.ds-messages button {
+  font-size: var(--font-ui-small);
+  padding: 4px 9px;
+}
+.ds-info {
+  margin-top: 8px;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.ds-info span:last-child {
+  color: var(--text-normal);
+}
+.ds-messages:not(:empty) {
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--background-secondary);
+  border-radius: 5px;
+}
+.ds-danger,
+.ds-warning {
+  color: var(--text-error);
+}
+.ds-labels {
+  display: flex;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+  background: var(--background-secondary);
+}
+.ds-labels span {
+  width: 50%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  padding: 6px 14px;
+}
+.ds-editors {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  --ds-del: var(--color-red-rgb, 220, 70, 80);
+  --ds-add: var(--color-green-rgb, 40, 170, 110);
+}
+.ds-editors.ds-blue {
+  --ds-del: 228, 132, 40;
+  --ds-add: 52, 139, 235;
+}
+.ds-editors.ds-swapped,
+.ds-labels:has(+ .ds-editors.ds-swapped) {
+  flex-direction: row-reverse;
+}
+.ds-pane {
+  width: 50%;
+  height: 100%;
+  min-width: 0;
+  --ds-color: var(--ds-add);
+}
+.ds-left {
+  --ds-color: var(--ds-del);
+}
+.ds-editors:not(.ds-swapped) .ds-left,
+.ds-editors.ds-swapped .ds-right {
+  border-right: 1px solid var(--background-modifier-border);
+}
+.ds-inline .ds-left {
+  display: none;
+}
+.ds-inline .ds-right {
+  width: 100%;
+}
+.ds-editors .cm-editor {
+  height: 100%;
+  font-size: var(--font-text-size);
+  color: var(--text-normal);
+}
+.ds-editors .cm-editor.cm-focused {
+  outline: none;
+}
+.ds-editors .cm-scroller {
+  font-family: var(--font-text);
+  line-height: var(--line-height-normal);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ds-editors .cm-content {
+  padding: 12px 8px;
+  caret-color: var(--caret-color, var(--text-normal));
+}
+.ds-editors .cm-gutters {
+  background: var(--background-primary-alt);
+  border: none;
+  color: var(--text-faint);
+  font-family: var(--font-monospace);
+  font-size: 0.8em;
+  min-width: 4.5em;
+  justify-content: flex-end;
+}
+.ds-editors .cm-lineNumbers .cm-gutterElement {
+  padding: 0 6px;
+}
+.ds-editors .cm-lineNumbers span {
+  color: var(--text-muted);
+}
+.ds-whole {
+  background: rgba(var(--ds-color), 0.12);
+}
+.ds-replaced {
+  background: rgba(225, 182, 40, 0.095);
+}
+.ds-change,
+.ds-newline {
+  background: rgba(var(--ds-color), 0.27);
+  border-radius: 2px;
+}
+.ds-change.ds-hover {
+  background: rgba(var(--ds-color), 0.52);
+}
+.ds-single,
+.ds-lines .ds-right .ds-change {
+  text-decoration: underline;
+  text-underline-offset: 0.17em;
+  text-decoration-color: rgb(var(--ds-color));
+}
+.ds-single {
+  display: inline-block;
+  min-width: 0.4em;
+}
+.ds-lines .ds-left .ds-change,
+.ds-removed {
+  text-decoration: line-through;
+}
+.ds-removed {
+  background: rgba(var(--ds-del), 0.21);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ds-whitespace {
+  position: relative;
+}
+.ds-whitespace::after {
+  position: absolute;
+  left: 0;
+  top: 0;
+  content: attr(data-symbol);
+  color: var(--text-muted);
+  pointer-events: none;
+}
+.ds-space {
+  background: repeating-linear-gradient(
+    -45deg,
+    transparent,
+    transparent 4px,
+    var(--background-modifier-border) 5px,
+    transparent 6px
+  );
+}
+.ds-ruler {
+  position: absolute;
+  right: 2px;
+  top: 1%;
+  height: 98%;
+  width: 7px;
+  pointer-events: none;
+}
+.ds-ruler button {
+  display: block;
+  position: absolute;
+  height: 4px;
+  width: 7px;
+  padding: 0;
+  background: var(--interactive-accent);
+  border-radius: 1px;
+  box-shadow: none;
+  pointer-events: auto;
+}
+.ds-editors button.ds-fold {
+  display: block;
+  width: 100%;
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.ds-rules input[type="text"] {
+  flex: 1;
+  min-width: 155px;
+}
+.ds-rules,
+.ds-table {
+  margin-block: 12px;
+  overflow: auto;
+  max-height: 40vh;
+}
+.ds-rules .ds-controls {
+  margin-block: 6px;
+}

@@ -1,0 +1,326 @@
+import { diffArrays } from "diff";
+import {
+  compareTokens,
+  count,
+  normalize,
+  score,
+  tokens,
+  type Span,
+  type Tokens,
+} from "./inline";
+import { defaults, editorText, type Options } from "./options";
+
+type Line = { raw: string; key: string; at: number; num: number };
+export type Row = {
+  left: number[];
+  right: number[];
+  kind: "equal" | "replace" | "delete" | "add" | "split" | "join" | "ignored";
+  changes: Span[];
+};
+export type Result = {
+  rows: Row[];
+  hunks: [number, number][];
+  added: number;
+  deleted: number;
+  simple: boolean;
+  front: [number, number];
+};
+
+function lines(text: string, o: Options) {
+  const raw = text.split("\n");
+  const front =
+    o.yaml && raw[0].trimEnd() === "---"
+      ? Math.max(
+          0,
+          raw.findIndex((s, i) => i > 0 && /^(---|\.\.\.)\s*$/.test(s)) + 1,
+        )
+      : 0;
+  let at = 0;
+  const all = raw.map((s, i) => {
+    const line = { raw: s, key: normalize(s, o), at, num: i + 1 };
+    at += s.length + 1;
+    return line;
+  });
+  return {
+    front,
+    all,
+    body: all.slice(front).filter((l) => !o.blanks || l.key !== ""),
+  };
+}
+
+// Unique paragraph anchors, selected by longest increasing subsequence.
+function anchors(a: Line[], b: Line[], deadline: number) {
+  function unique(lines: Line[]) {
+    const map = new Map<string, number>();
+    lines.forEach(({ key }, i) => map.set(key, map.has(key) ? -1 : i));
+    return map;
+  }
+  const A = unique(a),
+    B = unique(b);
+  type Node = { i: number; j: number; prev?: Node };
+  const tails: Node[] = [];
+  for (const [key, i] of A) {
+    const j = B.get(key) ?? -1;
+    if (i < 0 || j < 0) continue;
+    let l = 0,
+      r = tails.length;
+    while (l < r) {
+      const m = (l + r) >> 1;
+      if (tails[m].j < j) l = m + 1;
+      else r = m;
+    }
+    tails[l] = { i, j, prev: tails[l - 1] };
+  }
+  const points: Node[] = [];
+  for (let p = tails.at(-1); p; p = p.prev) points.push(p);
+  points.reverse().push({ i: a.length, j: b.length });
+  let x = 0,
+    y = 0;
+  const matches: [number, number][] = [];
+  for (const { i, j } of points) {
+    if (x < i && y < j) {
+      const diff = diffArrays(
+        a.slice(x, i).map((l) => l.key),
+        b.slice(y, j).map((l) => l.key),
+        {
+          timeout: Math.max(1, Math.min(150, deadline - performance.now())),
+          maxEditLength: 4000,
+        },
+      );
+      if (diff)
+        for (const d of diff) {
+          if (d.added) y += d.count;
+          else if (d.removed) x += d.count;
+          else for (let k = 0; k < d.count; k++) matches.push([x++, y++]);
+        }
+    }
+    matches.push([i, j]);
+    x = i + 1;
+    y = j + 1;
+  }
+  return matches;
+}
+
+type Pair = [number, number];
+function join(lines: Line[]) {
+  return lines.map((l) => l.raw).join("\n");
+}
+function memo<T>(
+  map: Map<string, T>,
+  key: string,
+  create: () => T,
+  limit: number,
+) {
+  let value = map.get(key);
+  if (value === undefined) {
+    if (map.size >= limit) map.delete(map.keys().next().value!);
+    value = create();
+    map.set(key, value);
+  }
+  return value;
+}
+export class DiffEngine {
+  private scores = new Map<string, number>();
+  private cache = new Map<string, ReturnType<typeof compareTokens>>();
+  private config = "";
+  compare(left: string, right: string, o: Options = defaults): Result {
+    const config = JSON.stringify([
+      o.trim,
+      o.width,
+      o.spaces,
+      o.grain,
+      o.sentence,
+      o.ruby,
+      o.similarity,
+    ]);
+    if (this.config !== config) {
+      this.scores.clear();
+      this.cache.clear();
+      this.config = config;
+    }
+    const deadline = performance.now() + 1000;
+    const A = lines(editorText(left), o),
+      B = lines(editorText(right), o);
+    const result: Result = {
+      rows: [],
+      hunks: [],
+      added: 0,
+      deleted: 0,
+      simple: false,
+      front: [A.front, B.front],
+    };
+    const pool = new Map<string, Tokens>();
+    const tok = (s: string) => memo(pool, s, () => tokens(s, o), 2200);
+    const push = (a: Line[], b: Line[], equal = false, whole = false) => {
+      const row: Row = {
+        left: a.map((l) => l.num),
+        right: b.map((l) => l.num),
+        kind: equal
+          ? "equal"
+          : !a.length
+            ? "add"
+            : !b.length
+              ? "delete"
+              : a.length > 1
+                ? "join"
+                : b.length > 1
+                  ? "split"
+                  : "replace",
+        changes: [],
+      };
+      result.rows.push(row);
+      if (equal) return;
+      const x = join(a),
+        y = join(b);
+      if (!a.length || !b.length) {
+        if (a.length) result.deleted += count(tok(x).g);
+        else result.added += count(tok(y).g);
+      } else {
+        const key = JSON.stringify([x, y, whole]);
+        const data = memo(
+          this.cache,
+          key,
+          () => {
+            const start = performance.now();
+            const d = compareTokens(
+              tok(x),
+              tok(y),
+              o,
+              Math.min(200, deadline - start),
+              whole,
+            );
+            if (!whole && performance.now() - start > 200)
+              return { ...compareTokens(tok(x), tok(y), o, 0), simple: true };
+            return d;
+          },
+          2000,
+        );
+        if (data.simple) {
+          result.simple = true;
+          this.cache.delete(key);
+        }
+        result.added += data.added;
+        result.deleted += data.deleted;
+        row.changes = data.spans.map((s) => ({
+          a: s.a + a[0].at,
+          b: s.b + a[0].at,
+          x: s.x + b[0].at,
+          y: s.y + b[0].at,
+        }));
+      }
+    };
+    const align = (a: Line[], b: Line[]) => {
+      const m = a.length,
+        n = b.length;
+      const start = performance.now();
+      const fallback = () => {
+        if (m && n) result.simple = true;
+        for (const l of a) push([l], []);
+        for (const r of b) push([], [r]);
+      };
+      if (!m || !n || Math.max(m, n) > 500 || start > deadline)
+        return fallback();
+      const similarity = (x: string, y: string, min: number) => {
+        const dice = performance.now() - start > 200;
+        if (dice) result.simple = true;
+        const key = JSON.stringify([x, y, min]);
+        if (dice)
+          return this.scores.get(key) ?? score(tok(x), tok(y), min, true);
+        return memo(
+          this.scores,
+          key,
+          () => score(tok(x), tok(y), min, false),
+          12000,
+        );
+      };
+      if (m === 1 && n === 1)
+        return push(a, b, false, similarity(a[0].raw, b[0].raw, 0.2) < 0.2);
+      const width = n + 1;
+      const dp = new Float64Array((m + 1) * width),
+        step = new Uint8Array(dp.length);
+      const candidates = new Float64Array(dp.length);
+      const near = (i: number, j: number) =>
+        m * n <= 2500 || Math.abs((i * n) / m - j) <= 20;
+      for (let i = 1; i <= m; i++)
+        for (let j = 1; j <= n; j++)
+          if (near(i, j)) {
+            if (performance.now() > deadline) return fallback();
+            candidates[i * width + j] = similarity(
+              a[i - 1].raw,
+              b[j - 1].raw,
+              Math.min(0.5, o.similarity),
+            );
+          }
+      for (let i = 1; i <= m; i++)
+        for (let j = 1; j <= n; j++) {
+          const k = i * width + j;
+          step[k] = dp[k - 1] >= dp[k - width] ? 1 : 4;
+          dp[k] = Math.max(dp[k - 1], dp[k - width]);
+          if (!near(i, j)) continue;
+          if (performance.now() > deadline) return fallback();
+          const take = (l: number, r: number, s: number) => {
+            const sum = dp[k - width * l - r] + s;
+            if (sum > dp[k]) {
+              step[k] = l * 4 + r;
+              dp[k] = sum;
+            }
+          };
+          if (candidates[k] >= o.similarity) take(1, 1, candidates[k]);
+          for (const [l, r] of [
+            [1, 2],
+            [2, 1],
+            [1, 3],
+            [3, 1],
+          ]) {
+            if (i < l || j < r) continue;
+            let best = candidates[k];
+            for (let t = 1; t < Math.max(l, r); t++)
+              best = Math.max(best, candidates[k - t * (l > 1 ? width : 1)]);
+            if (best > 0.9000001) continue;
+            const min = Math.max(0.6, best + 0.1);
+            const s = similarity(
+              a
+                .slice(i - l, i)
+                .map((v) => v.key)
+                .join(""),
+              b
+                .slice(j - r, j)
+                .map((v) => v.key)
+                .join(""),
+              min,
+            );
+            if (s + 1e-9 >= min) take(l, r, s);
+          }
+        }
+      const pairs: Pair[] = [];
+      let i = m,
+        j = n;
+      while (i || j) {
+        const code = !i ? 1 : !j ? 4 : step[i * width + j];
+        const l = code >> 2,
+          r = code % 4;
+        pairs.push([l, r]);
+        i -= l;
+        j -= r;
+      }
+      for (const [l, r] of pairs.reverse()) {
+        push(a.slice(i, i + l), b.slice(j, j + r));
+        i += l;
+        j += r;
+      }
+    };
+    let i = 0,
+      j = 0;
+    for (const [p, q] of anchors(A.body, B.body, deadline)) {
+      if (p !== i || q !== j) {
+        const first = result.rows.length;
+        align(A.body.slice(i, p), B.body.slice(j, q));
+        result.hunks.push([first, result.rows.length]);
+      }
+      if (p < A.body.length) push([A.body[p]], [B.body[q]], true);
+      i = p + 1;
+      j = q + 1;
+    }
+    return result;
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "id": "diff-studio",
+  "name": "Diff Studio",
+  "version": "0.1.0",
+  "minAppVersion": "1.15.1",
+  "description": "日本語原稿の版をファイル名から判定し、前の版と比較しながら最新版を編集します。",
+  "author": "Diff Studio contributors",
+  "isDesktopOnly": true
+}
