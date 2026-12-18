@@ -58,6 +58,11 @@ export function ask(
           input.select();
         }
         const row = this.contentEl.createDiv("modal-button-container");
+        input?.addEventListener("keydown", (e) => {
+          if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          row.querySelector("button")?.click();
+        });
         for (const label of choices)
           button(row, label, () => {
             if (input) {

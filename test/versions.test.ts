@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { defaults, presets, type Options } from "../src/options";
+import { defaults, presets, loadOptions, type Options } from "../src/options";
 import { VersionResolver } from "../src/versions";
 const make = (ids = [0], o: Partial<Options> = {}) =>
   new VersionResolver({
@@ -12,6 +12,14 @@ const make = (ids = [0], o: Partial<Options> = {}) =>
     })),
     ...o,
   });
+test("初期化ごとに命名規則の配列と要素を分離する", () => {
+  const a = loadOptions(null),
+    b = loadOptions(a);
+  a.rules[0].pattern = "新しいひな形";
+  a.rules.length = 0;
+  assert.equal(defaults.rules[0].pattern, presets[0]);
+  assert.equal(b.rules[0].pattern, presets[0]);
+});
 test("ひな形、優先順位、区切り文字", () => {
   const v = make();
   for (const suffix of [
@@ -110,6 +118,44 @@ test("1000 ファイル", () => {
   const t = performance.now();
   assert.equal(v.resolve(names[999], names).previous[0].key, 998);
   console.log("版判定", performance.now() - t, "ms");
+});
+test("ひな形の全角桁指定と原稿名の実際の位置", () => {
+  const template = (pattern: string) =>
+    make([], { rules: [{ pattern, kind: "template", enabled: true }] });
+  assert.equal(
+    template("{原稿名} ｖｅｒ{番号:３}").next("章 ver001.md", []).name,
+    "章 ｖｅｒ002.md",
+  );
+  const v = template("A_{原稿名} ver{番号:3}");
+  assert.equal(v.parse("A_Ａ ver001.md")?.base, "Ａ");
+  assert.equal(v.next("A_Ａ ver001.md", []).name, "A_Ａ ver002.md");
+  assert.equal(template("{番号}_{原稿名}").parse("1_１.md")?.base, "１");
+});
+test("2 ファイル比較の順序は印なし、決定稿、文字列キー、同順位を区別する", () => {
+  const v = make([3], { plain: "latest" });
+  assert.ok(v.resolve("章.md", ["章_決定稿.md"]).isOlder("章_決定稿.md"));
+  assert.ok(
+    !v.resolve("章_最終稿.md", ["章_決定稿.md"]).isOlder("章_決定稿.md"),
+  );
+  const rules = [
+    {
+      pattern: "^(?<base>.+)_(?<ver>rev.)$",
+      kind: "string" as const,
+      enabled: true,
+    },
+  ];
+  for (const plain of ["oldest", "latest"] as const) {
+    const r = make([], { plain, rules });
+    assert.equal(
+      r.resolve("章.md", ["章_revB.md"]).isOlder("章_revB.md"),
+      plain === "latest",
+    );
+    assert.equal(
+      r.resolve("章_revB.md", ["章.md"]).isOlder("章.md"),
+      plain === "oldest",
+    );
+    assert.ok(!r.resolve("章.md", ["別_revA.md"]).isOlder("別_revA.md"));
+  }
 });
 
 test("正規表現は判定のみで使い、版の作成には使わない", () => {

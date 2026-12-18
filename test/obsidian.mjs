@@ -140,26 +140,91 @@ try {
   await checkLayout(false);
   await page.locator('.ds-controls button[title="設定"]').click();
   // Obsidian may mount its modal in a separate frame.
-  let toggle;
-  for (let i = 0; i < 40 && !toggle; i++) {
-    await delay(50);
-    for (const tab of browser.contexts()[0].pages()) {
-      for (const frame of tab.frames()) {
-        const setting = frame
-          .locator(".setting-item")
-          .filter({ hasText: "左右を入れ替える" });
-        if (await setting.count())
-          toggle = setting.locator(".checkbox-container");
-      }
+  async function findControl(locate) {
+    for (let i = 0; i < 60; i++) {
+      for (const tab of browser.contexts()[0].pages())
+        for (const frame of tab.frames()) {
+          const control = locate(frame);
+          if (await control.isVisible()) return control;
+        }
+      await delay(50);
     }
+    throw Error("Missing control " + locate);
   }
-  assert.ok(toggle, "swap setting missing");
+  const modalButton = (name) =>
+    findControl((frame) =>
+      frame.locator(".modal").getByRole("button", { name, exact: true }),
+    );
+  const toggle = await findControl((frame) =>
+    frame
+      .locator(".setting-item")
+      .filter({ hasText: "左右を入れ替える" })
+      .locator(".checkbox-container"),
+  );
   await toggle.click();
   await page.waitForFunction(
     async () => (await studio.loadData())?.swapSides === true,
   );
   await toggle.press("Escape");
   await checkLayout(true);
+  await page.evaluate(async () => {
+    const v = current(),
+      e = v.editor;
+    const before = e.generation;
+    for (const key of ["paper", "blue", "fold", "lines"])
+      studio.options[key] = !studio.options[key];
+    studio.options.whitespace = "all";
+    await studio.update();
+    if (before !== e.generation || v.stats.textContent.includes("原稿用紙"))
+      throw Error("display settings recomputed or stale stats");
+    const select = v.controls.querySelector("select");
+    await app.vault.createFolder("別フォルダ");
+    const other = await app.vault.create("別フォルダ/別の章.md", "別の章");
+    const backup = await app.vault.create(
+      "【退避】章 ver002 20000101-000000.md",
+      "退避",
+    );
+    // Allow Obsidian's metadata reader to finish opening the fixtures.
+    for (
+      let i = 0;
+      i < 100 &&
+      (!app.metadataCache.getFileCache(backup) ||
+        !app.metadataCache.getFileCache(other));
+      i++
+    )
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    await app.vault.rename(other, "別フォルダ/移動.md");
+    await app.vault.delete(backup);
+    if (!select.isConnected) throw Error("unrelated event replaced header");
+    const base = v.base,
+      read = app.vault.read;
+    let finish;
+    try {
+      app.vault.read = function (f) {
+        if (f === base)
+          return new Promise((resolve) => {
+            finish = resolve;
+          });
+        return read.call(this, f);
+      };
+      const pending = v.reloadBase(true);
+      await v.selectBase(other);
+      finish("古い結果");
+      await pending;
+      if (
+        v.changed ||
+        v.base !== other ||
+        v.editor.left.state.doc.toString() !== "別の章"
+      )
+        throw Error("stale reload");
+    } finally {
+      app.vault.read = read;
+    }
+    await v.selectBase(base);
+  });
+  await page.waitForFunction(
+    () => current().editor.generation === current().editor.applied,
+  );
   console.log("Swapped panes, filename labels and persisted setting OK");
   assert.equal(
     await page.locator(".ds-left .cm-content").getAttribute("contenteditable"),
@@ -187,7 +252,19 @@ try {
   await page.evaluate(async () => {
     const [one, two] = [...studio.views];
     const e = two.editor.right;
+    e.contentDOM.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true }),
+    );
+    const other = one.editor.right;
+    if (!other.state.readOnly || e.state.readOnly) throw Error("IME lock");
+    other.dispatch({ changes: { from: 0, insert: "割り込み" } });
     e.dispatch({ changes: { from: 0, insert: "共有" } });
+    e.contentDOM.dispatchEvent(
+      new CompositionEvent("compositionend", { bubbles: true }),
+    );
+    await Promise.resolve();
+    if (other.state.readOnly || e.state.doc.toString().includes("割り込み"))
+      throw Error("IME unlock");
     if (!one.editor.right.state.doc.toString().startsWith("共有"))
       throw Error("not synced");
     one.session.history(true);
@@ -227,6 +304,8 @@ try {
     if (s.dirty) throw Error("overwrite");
     await app.vault.rename(v.file, "章 ver003.md");
     if (!v.getState().right.endsWith("003.md")) throw Error("rename");
+    if (!v.leaf.tabHeaderEl?.textContent.includes("章 ver003"))
+      throw Error("stale tab title");
     await studio.next(v.file, v);
   });
   await page.waitForFunction(() => studio.views.size === 2);
@@ -239,7 +318,23 @@ try {
   await page.evaluate(async () => {
     const v = [...studio.views][1];
     window.target = v;
+    v.editor.right.dispatch({ changes: { from: 0, insert: "直前の編集" } });
     await app.workspace.getLeaf("tab").openFile(v.file);
+  });
+  await page.waitForFunction(() => target.session.following);
+  await page.evaluate(async () => {
+    if (!target.session.text.startsWith("直前の編集"))
+      throw Error("old editor snapshot");
+    await studio.closeEditors(target.file);
+  });
+  await page.waitForFunction(() => target.session.editable);
+  await page.evaluate(async () => {
+    if (
+      target.session.status !== "normal" ||
+      !target.session.text.startsWith("直前の編集")
+    )
+      throw Error("follow close lost direct edits");
+    await app.workspace.getLeaf("tab").openFile(target.file);
   });
   await page.waitForFunction(() => target.session.following);
   await page.evaluate(async () => {
@@ -287,6 +382,15 @@ try {
     await page.screenshot({ path: join(root, "view.png") });
   await page.setViewportSize({ width: 700, height: 700 });
   await page.waitForSelector(".ds-inline .ds-removed");
+  assert.ok(
+    await page.evaluate(() => {
+      const labels = target.labels;
+      return (
+        !labels.firstElementChild.offsetWidth &&
+        labels.lastElementChild.offsetWidth === labels.offsetWidth
+      );
+    }),
+  );
   assert.equal(await page.locator(".ds-inline.ds-swapped").count(), 0);
   await page.setViewportSize({ width: 1500, height: 920 });
   await page.waitForSelector(".ds-left .cm-content:visible");
@@ -367,31 +471,49 @@ try {
     if (v.session.status !== "conflict") throw Error("conflict");
     v.leaf.detach();
   });
-  await delay(300);
-  let cancelled = false;
-  for (const tab of browser.contexts()[0].pages())
-    for (const frame of tab.frames()) {
-      const cancel = frame.getByRole("button", {
-        name: "キャンセル",
-        exact: true,
-      });
-      if (await cancel.isVisible()) {
-        await cancel.click();
-        cancelled = true;
-        break;
-      }
-    }
-  if (!cancelled) await page.keyboard.press("Escape");
+  const staleDiscard = await modalButton("未保存の内容を捨てる");
+  await page.evaluate(async () => {
+    await studio.open(docView.file, docView.base);
+    window.reopened = [...studio.views].find(
+      (v) => v.session === docView.session,
+    );
+    reopened.editor.right.dispatch({ changes: { from: 0, insert: "別タブ" } });
+  });
+  await staleDiscard.click();
+  await page.evaluate(async () => {
+    await reopened.session.idle();
+    if (
+      !reopened.session.text.startsWith("別タブ") ||
+      !reopened.session.waiting
+    )
+      throw Error("stale discard");
+    reopened.leaf.detach();
+  });
+  await (await modalButton("キャンセル")).click();
   await page.waitForFunction(() =>
     [...studio.views].some(
-      (v) => v.session === docView.session && v !== docView,
+      (v) => v.session === docView.session && v !== docView && v !== reopened,
     ),
   );
   await page.evaluate(async () => {
     const v = [...studio.views].find((v) => v.session === docView.session);
     if (!v.editor.right.state.doc.toString().endsWith("末尾！"))
       throw Error("lost on close");
-    await v.session.resolve();
+    window.copyResult = v.saveAs();
+  });
+  const copyName = await findControl((frame) =>
+    frame.locator('.modal input[type="text"]'),
+  );
+  await copyName.fill("別名保存");
+  await copyName.press("Enter");
+  await page.waitForFunction(() => !!app.vault.getFileByPath("別名保存.md"));
+  assert.equal(
+    readFileSync(join(vault, "別名保存.md"), "utf8"),
+    "\uFEFF別タブ" + formatted.slice(1) + "末尾！",
+  );
+  await page.evaluate(async () => {
+    await copyResult;
+    const v = [...studio.views].find((v) => v.session === docView.session);
     await app.vault.delete(v.file);
     if (v.session.status !== "deleted" || v.session.editable)
       throw Error("not deleted");
@@ -498,6 +620,14 @@ try {
     await e.session.flush();
   });
   console.log("Electron §4.4 and hunk revert OK");
+  await page.waitForFunction(() => examples.applied === examples.generation);
+  assert.ok(
+    await page.evaluate(() =>
+      [...examples.left.dom.querySelectorAll(".ds-single")].some(
+        (el) => el.textContent === "𠮷",
+      ),
+    ),
+  );
   await page.evaluate(async () => {
     const plain = await app.vault.create("無印.md", "章の最初");
     studio.options.plain = "latest";
@@ -507,7 +637,19 @@ try {
     if (plainView.file !== plain || plainView.base.name !== "無印 ver001.md")
       throw Error("plain latest initial");
     plainView.editor.right.dispatch({ changes: { from: 0, insert: "改稿" } });
-    await studio.next(plain, plainView);
+    window.countBeforeNext = studio.views.size;
+    await app.workspace.getLeaf("tab").openFile(plain);
+  });
+  await page.waitForFunction(
+    () => plainView.session.following && !plainView.session.switching,
+  );
+  await page.evaluate(() =>
+    app.commands.executeCommandById("diff-studio:next-version"),
+  );
+  await page.waitForFunction(() => plainView.base.name === "無印 ver002.md");
+  await page.evaluate(async () => {
+    await studio.closeEditors(plainView.file);
+    if (studio.views.size !== countBeforeNext) throw Error("duplicate tab");
     if (
       plainView.base.name !== "無印 ver002.md" ||
       (await app.vault.read(plainView.base)) !== "改稿章の最初"
@@ -528,6 +670,31 @@ try {
     (await app.vault.read(plainView.file)).startsWith("追記"),
   );
   console.log("Unmarked versions, settings changes and flush on close OK");
+  await page.evaluate(async () => {
+    const old = app.vault.getFileByPath("無印 ver001.md");
+    await app.vault.create("無印 ver2.md", "同順位");
+    void studio.next(old);
+  });
+  await (await modalButton("最新版で開く")).click();
+  const latestChoice = await findControl((frame) =>
+    frame.locator(".suggestion-item").filter({ hasText: "無印 ver2.md" }),
+  );
+  await latestChoice.click();
+  await page.waitForFunction(() =>
+    [...studio.views].some((v) => v.file.name === "無印 ver2.md"),
+  );
+  await page.evaluate(async () => {
+    const v = [...studio.views].find((v) => v.file.name === "無印 ver2.md");
+    window.discardSession = v.session;
+    v.editor.right.dispatch({ changes: { from: 0, insert: "未保存" } });
+    await app.vault.modify(v.file, "外部");
+    await v.session.flush();
+    v.leaf.detach();
+  });
+  await (await modalButton("未保存の内容を捨てる")).click();
+  await page.waitForFunction(() => !discardSession.dirty);
+  assert.equal(readFileSync(join(vault, "無印 ver2.md"), "utf8"), "外部");
+  console.log("Duplicate latest picker and single discard confirmation OK");
   assert.deepEqual(errors, []);
 } finally {
   if (browser) {

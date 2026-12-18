@@ -43,14 +43,68 @@ function setup(raw = "本文") {
     },
   };
   const s = new EditSession(io, raw);
-  const edit = (x: string) =>
+  const edit = (x: string, source?: unknown) =>
     s.edit(
       EditorState.create({ doc: s.text }).update({
         changes: { from: s.text.length, insert: x },
       }),
+      source,
     );
   return { s, state, copies, edit };
 }
+test("IME の所有ビューだけが編集でき、他のビューは変換を解除できない", async () => {
+  const { s, edit, state } = setup();
+  const first = {},
+    second = {};
+  assert.ok(s.composition(true, first));
+  assert.ok(s.canEdit(first));
+  assert.ok(!s.canEdit(second));
+  assert.equal(s.composition(true, second), false);
+  assert.equal(s.composition(false, second), false);
+  edit("変換中", first);
+  edit("割り込み", second);
+  await s.flush();
+  assert.equal(state.writes, 0);
+  assert.equal(s.text, "本文変換中");
+  assert.ok(s.composition(false, first));
+  edit("確定", second);
+  await s.flush();
+  assert.equal(state.raw, "本文変換中確定");
+});
+test("保存後に通常エディタが旧内容を返しても差分ビューを巻き戻さない", async () => {
+  const { s, edit, state } = setup();
+  edit("追記");
+  const seen: string[] = [];
+  s.listeners.add(() => seen.push(s.text));
+  await s.enterFollow(() => "本文");
+  assert.ok(s.following);
+  assert.ok(seen.every((value) => value === "本文追記"));
+  assert.equal(state.raw, s.text);
+  await s.leaveFollow(
+    async () => {},
+    () => true,
+  );
+  assert.equal(s.status, "normal");
+  assert.ok(s.editable);
+});
+test("閉じる確認中に開いた別ビューの原稿と退避を保護する", async () => {
+  const { s, edit, state, copies } = setup();
+  edit("一");
+  state.raw = "外部";
+  await s.flush();
+  const version = s.version;
+  const listener = () => {};
+  s.listeners.add(listener);
+  await assert.rejects(s.resolve(undefined, version, true));
+  edit("二");
+  s.listeners.delete(listener);
+  await assert.rejects(s.resolve(undefined, version, true));
+  await assert.rejects(s.resolve("別名.md", version));
+  await s.flush();
+  assert.equal(s.text, "本文一二");
+  assert.ok(s.waiting);
+  assert.deepEqual([...copies.values()], ["本文一二"]);
+});
 test("保存中の入力・BOM・CRLF・末尾改行・Undo", async () => {
   const { s, state, edit } = setup("\uFEFF---\r\nkey: v\r\n---\r\n本文");
   edit("１");

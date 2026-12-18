@@ -70,7 +70,13 @@ export class EditSession {
   private revision = 0;
   private stale = false;
   private missing = false;
-  composing = false;
+  private compositionOwner?: unknown;
+  get composing() {
+    return this.compositionOwner !== undefined;
+  }
+  get version() {
+    return this.revision;
+  }
   following = false;
   switching = false;
   dirty = false;
@@ -109,6 +115,11 @@ export class EditSession {
   }
   get editable() {
     return !this.following && !this.switching && !this.missing && !this.stale;
+  }
+  canEdit(source: unknown = this) {
+    return (
+      this.editable && (!this.composing || source === this.compositionOwner)
+    );
   }
   get waiting() {
     return this.dirty && this.status !== "normal";
@@ -157,7 +168,7 @@ export class EditSession {
     this.emit(tr.changes, source, tr.state.selection);
   }
   edit(tr: Transaction, source?: unknown) {
-    if (!this.editable || !tr.docChanged) return;
+    if (!this.canEdit(source) || !tr.docChanged) return;
     const select = this.document.update({
       selection: tr.startState.selection,
       annotations: Transaction.addToHistory.of(false),
@@ -188,18 +199,27 @@ export class EditSession {
     this.revision++;
     this.emit(tr.changes);
   }
-  composition(active: boolean) {
-    this.composing = active;
+  composition(active: boolean, source?: unknown) {
     if (active) {
+      if (!this.canEdit(source)) return false;
+      this.compositionOwner = source ?? this;
       clearTimeout(this.timer);
-      return;
+      this.emit();
+      return true;
     }
+    if (
+      !this.composing ||
+      (source !== undefined && source !== this.compositionOwner)
+    )
+      return false;
+    this.compositionOwner = undefined;
     if (this.deferred) {
       this.deferred = false;
       void this.external();
     }
     this.schedule();
     this.emit();
+    return true;
   }
   external() {
     return this.enqueue(async () => {
@@ -324,18 +344,20 @@ export class EditSession {
     }
     this.backupFailed = false;
   }
-  resolve(copyPath?: string) {
-    const version = this.revision;
+  resolve(copyPath?: string, version = this.revision, closing = false) {
+    const stale = () =>
+      this.revision !== version ||
+      this.composing ||
+      (closing && this.listeners.size > 0);
     return this.enqueue(async () => {
-      if (this.revision !== version || this.composing)
+      if (stale())
         throw Error("編集内容が変わりました。もう一度操作してください");
       if (copyPath) {
         if (this.io.exists(copyPath)) throw Error("同名のファイルがあります");
         await this.io.create(copyPath, this.raw);
       }
       const raw = this.io.present() ? await this.io.read() : null;
-      if (this.revision !== version)
-        throw Error("新しい編集内容を保持しています");
+      if (stale()) throw Error("新しい編集内容を保持しています");
       if (raw !== null) {
         this.disk = raw;
         this.setText(editorText(raw));
@@ -360,9 +382,14 @@ export class EditSession {
     this.switching = true;
     this.emit();
     try {
+      const before = this.dirty ? editorText(this.disk) : undefined;
       if (this.dirty) await this.flush();
       const text = read();
-      if (text !== undefined && !this.dirty) this.follow(text);
+      if (text !== undefined && !this.dirty) {
+        // MarkdownView may still expose the pre-save disk snapshot. Keep the
+        // just-saved text until its editor-change event catches up.
+        this.follow(editorText(text) === before ? this.disk : text);
+      }
     } finally {
       this.switching = false;
       this.emit();

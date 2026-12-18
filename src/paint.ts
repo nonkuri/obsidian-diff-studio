@@ -15,6 +15,7 @@ import {
 } from "@codemirror/view";
 import type { Result, Row } from "./engine";
 import type { Options } from "./options";
+import { singleGrapheme } from "./inline";
 
 class Marker extends GutterMarker {
   constructor(readonly text: string) {
@@ -160,7 +161,11 @@ export function decorate(
     if (to <= from) return;
     marks.push(
       Decoration.mark({
-        class: "ds-change" + (to - from === 1 ? " ds-single" : ""),
+        class:
+          "ds-change" +
+          (to - from === 1 || singleGrapheme(doc.sliceString(from, to))
+            ? " ds-single"
+            : ""),
         attributes: { "data-pair": id },
       }).range(from, to),
     );

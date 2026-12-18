@@ -39,6 +39,13 @@ export const defaults = {
   saveDelay: 1000,
 };
 export type Options = typeof defaults;
+export function loadOptions(saved?: Partial<Options> | null): Options {
+  return {
+    ...defaults,
+    ...saved,
+    rules: (saved?.rules ?? defaults.rules).map((rule) => ({ ...rule })),
+  };
+}
 export const half = (s: string) =>
   s.replace(/[０-９Ａ-Ｚａ-ｚ]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) - 0xfee0),

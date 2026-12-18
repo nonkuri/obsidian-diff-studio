@@ -2,7 +2,7 @@ import { App, PluginSettingTab, Setting } from "obsidian";
 import type Studio from "./main";
 import { button, run } from "./dialogs";
 import { compile } from "./versions";
-import { grains, presets, type Options, type Rule } from "./options";
+import { grains, presets, half, type Options, type Rule } from "./options";
 
 export class StudioSettings extends PluginSettingTab {
   constructor(
@@ -16,10 +16,15 @@ export class StudioSettings extends PluginSettingTab {
   }
 }
 
-export function renderSettings(el: HTMLElement, p: Studio) {
+export function renderSettings(
+  el: HTMLElement,
+  p: Studio,
+  sampleName = "第3章 ver001.md",
+  folderPath = "",
+) {
   el.empty();
   const o = p.options;
-  const redraw = () => renderSettings(el, p);
+  const redraw = () => renderSettings(el, p, sample.value, folder.value);
   const save = (refresh = false) => {
     run(async () => {
       await p.update();
@@ -106,11 +111,13 @@ export function renderSettings(el: HTMLElement, p: Studio) {
       };
       try {
         compile(edit, o);
+        const pattern = edit.kind === "template" ? half(edit.pattern) : "";
         warning.setText(
-          edit.kind === "template" &&
-            /\{原稿名\}[ _　-]*\{番号/.test(edit.pattern)
+          /\{原稿名\}[ _　-]*\{番号/.test(pattern)
             ? "chapter3 や 第3話_2 のような名前も版と判定されます"
-            : "",
+            : /\{番号(?::\d+)?\}[ _　-]*\{原稿名\}/.test(pattern)
+              ? "3chapter や 2_第3話 のような名前も版と判定されます"
+              : "",
         );
         return edit;
       } catch (e) {
@@ -155,7 +162,7 @@ export function renderSettings(el: HTMLElement, p: Studio) {
   });
   const sample = el.createEl("input", {
     type: "text",
-    value: "第3章 ver001.md",
+    value: sampleName,
     attr: { "aria-label": "ファイル名を確認" },
   });
   const output = el.createEl("p");
@@ -165,6 +172,7 @@ export function renderSettings(el: HTMLElement, p: Studio) {
   folder.createEl("option", { text: "フォルダを選んで確認", value: "" });
   for (const f of p.app.vault.getAllFolders(true))
     folder.createEl("option", { text: f.path, value: f.path });
+  folder.value = folderPath;
   const table = el.createDiv("ds-table");
   function preview() {
     const parsed = p.resolver.parse(sample.value);

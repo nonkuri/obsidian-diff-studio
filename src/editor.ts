@@ -28,6 +28,17 @@ const lock = (readOnly: boolean) => [
   EditorView.editable.of(!readOnly),
 ];
 const sides = ["left", "right"] as const;
+const comparisonKeys = [
+  "yaml",
+  "trim",
+  "spaces",
+  "blanks",
+  "width",
+  "grain",
+  "similarity",
+  "sentence",
+  "ruby",
+] as const;
 export class PairEditor {
   left: EditorView;
   right: EditorView;
@@ -69,9 +80,9 @@ export class PairEditor {
         parent: container,
         doc,
         extensions: [
-          left ? lock(true) : this.readOnly.of(lock(!s?.editable)),
+          left ? lock(true) : this.readOnly.of(lock(!s?.canEdit(this))),
           EditorState.transactionFilter.of((tr) =>
-            tr.docChanged && !tr.annotation(sync) && (left || !s?.editable)
+            tr.docChanged && !tr.annotation(sync) && (left || !s?.canEdit(this))
               ? []
               : tr,
           ),
@@ -112,15 +123,15 @@ export class PairEditor {
       });
       if (s && !left) {
         view.contentDOM.addEventListener("compositionstart", () => {
+          if (!s.composition(true, this)) return;
           this.activeIme = true;
-          s.composition(true);
           this.invalidate();
         });
         view.contentDOM.addEventListener("compositionend", () =>
           queueMicrotask(() => {
-            if (this.disposed) return;
+            if (this.disposed || !this.activeIme) return;
             this.activeIme = false;
-            s.composition(false);
+            s.composition(false, this);
             if (this.pendingLeft !== undefined) {
               this.setBase(this.pendingLeft);
               this.pendingLeft = undefined;
@@ -191,9 +202,10 @@ export class PairEditor {
   ) => {
     if (this.disposed) return;
     const s = this.session!;
-    if (this.right.state.readOnly === s.editable)
+    const editable = s.canEdit(this);
+    if (this.right.state.readOnly === editable)
       this.right.dispatch({
-        effects: this.readOnly.reconfigure(lock(!s.editable)),
+        effects: this.readOnly.reconfigure(lock(!editable)),
       });
     if (changes) {
       if (source !== this)
@@ -221,16 +233,26 @@ export class PairEditor {
     this.schedule(0);
   }
   configure(o: Options) {
-    const layoutOnly =
-      o.swapSides !== this.options.swapSides &&
-      (Object.keys(o) as (keyof Options)[]).every(
-        (key) => key === "swapSides" || o[key] === this.options[key],
-      );
+    const before = this.options;
     this.options = o;
+    const compare = comparisonKeys.some((key) => o[key] !== before[key]);
+    const folding = before.fold !== o.fold || before.context !== o.context;
+    if (compare || folding) this.expanded.clear();
+    if (compare) this.schedule(0);
+    const inline = this.inline;
     this.resize();
-    if (layoutOnly) return;
-    this.expanded.clear();
-    this.schedule(0);
+    if (compare) return;
+    if (
+      inline === this.inline &&
+      (folding || before.whitespace !== o.whitespace)
+    )
+      this.redraw();
+    if (
+      before.paper !== o.paper &&
+      this.result &&
+      this.applied === this.generation
+    )
+      this.report(this.result);
   }
   private resize() {
     const width = this.host.clientWidth;
@@ -265,11 +287,14 @@ export class PairEditor {
           options: this.options,
         });
       else {
-        this.fallback ??= new DiffEngine();
-        this.receive(
-          generation,
-          this.fallback.compare(left, right, this.options),
-        );
+        let result: Result | string;
+        try {
+          this.fallback ??= new DiffEngine();
+          result = this.fallback.compare(left, right, this.options);
+        } catch (error) {
+          result = String(error);
+        }
+        this.receive(generation, result);
       }
     }, delay);
   }
@@ -427,7 +452,7 @@ export class PairEditor {
   }
   revert() {
     const r = this.result;
-    if (!r || this.applied !== this.generation || !this.session?.editable)
+    if (!r || this.applied !== this.generation || !this.session?.canEdit(this))
       return false;
     const doc = this.right.state.doc,
       at = doc.lineAt(this.right.state.selection.main.head).number;
@@ -467,7 +492,7 @@ export class PairEditor {
     this.invalidate();
     cancelAnimationFrame(this.measureFrame);
     this.session?.listeners.delete(this.onSession);
-    if (this.activeIme) this.session?.composition(false);
+    if (this.activeIme) this.session?.composition(false, this);
     this.observer.disconnect();
     this.worker?.terminate();
     this.left.destroy();

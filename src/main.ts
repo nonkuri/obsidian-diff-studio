@@ -3,11 +3,12 @@ import {
   Notice,
   Plugin,
   TFile,
+  type TAbstractFile,
   normalizePath,
   type WorkspaceLeaf,
 } from "obsidian";
 import { EditSession, type Storage } from "./session";
-import { defaults, editorText, type Options } from "./options";
+import { loadOptions, editorText } from "./options";
 import { VersionResolver } from "./versions";
 import { DiffView, TYPE } from "./view";
 import { StudioSettings } from "./settings";
@@ -16,15 +17,14 @@ import { ask, choose, run } from "./dialogs";
 export const sibling = (file: TFile, name: string) =>
   normalizePath((file.parent?.path ?? "") + "/" + name);
 export default class Studio extends Plugin {
-  options: Options = { ...defaults };
+  options = loadOptions();
   resolver = new VersionResolver(this.options);
   sessions = new Map<TFile, EditSession>();
   views = new Set<DiffView>();
   private opening = new Map<TFile, Promise<EditSession>>();
-  private following = new Map<TFile, string>();
   closing = false;
   async onload() {
-    this.options = { ...defaults, ...(await this.loadData()) };
+    this.options = loadOptions(await this.loadData());
     this.resolver = new VersionResolver(this.options);
     this.registerView(TYPE, (leaf) => new DiffView(leaf, this));
     this.addSettingTab(new StudioSettings(this.app, this));
@@ -97,20 +97,48 @@ export default class Studio extends Plugin {
             .setTitle("選んだ 2 ファイルを比較")
             .setIcon("git-compare")
             .onClick(() => {
-              const series = this.series(a).series;
-              const x = series.find((v) => v.name === a.name),
-                y = series.find((v) => v.name === b.name);
-              const swap = a.parent === b.parent && x && y && x.key > y.key;
+              const swap =
+                a.parent === b.parent && this.series(a).isOlder(b.name);
               run(() => this.open(swap ? a : b, swap ? b : a));
             }),
         );
       }),
     );
-    const refresh = () => {
+    const refresh = (entry: TAbstractFile, oldPath?: string) => {
       if (!this.sessions.size) return;
-      this.refreshSessions();
-      for (const view of this.views) view.refresh();
-      w.requestSaveLayout();
+      const folders = new Set<string>();
+      if (entry instanceof TFile) {
+        for (const path of [entry.path, oldPath]) {
+          if (!path) continue;
+          const slash = path.lastIndexOf("/");
+          if (
+            /\.md$/i.test(path) &&
+            !path.slice(slash + 1).startsWith("【退避】")
+          )
+            folders.add(path.slice(0, slash + 1));
+        }
+      }
+      const direct = (file?: TFile) =>
+        !!file &&
+        (file === entry ||
+          file.path === entry.path ||
+          (!(entry instanceof TFile) &&
+            file.path.startsWith(entry.path + "/")));
+      const affected = (file: TFile) =>
+        direct(file) ||
+        folders.has(file.path.slice(0, file.path.lastIndexOf("/") + 1));
+      this.refreshSessions(affected);
+      let renamed = false;
+      for (const view of this.views) {
+        if (!view.file || (!affected(view.file) && !direct(view.base)))
+          continue;
+        view.refresh();
+        if (oldPath && (direct(view.file) || direct(view.base))) {
+          renamed = true;
+          if (direct(view.file)) view.updateTitle();
+        }
+      }
+      if (renamed) w.requestSaveLayout();
     };
     this.registerEvent(v.on("create", refresh));
     this.registerEvent(v.on("delete", refresh));
@@ -137,7 +165,6 @@ export default class Studio extends Plugin {
           s = this.sessions.get(f);
         if (!s || !this.markdown(f).some((m) => m.editor === editor)) return;
         const value = editor.getValue();
-        this.following.set(f, value);
         if (s.following) s.follow(value);
         else run(() => this.syncMode(f, s));
       }),
@@ -161,8 +188,9 @@ export default class Studio extends Plugin {
       }),
     );
   }
-  private refreshSessions() {
+  private refreshSessions(affected?: (file: TFile) => boolean) {
     for (const [file, s] of this.sessions) {
+      if (affected && !affected(file)) continue;
       s.refresh();
       if (!s.following && !s.waiting && this.markdown(file).length)
         run(() => this.syncMode(file, s));
@@ -204,7 +232,6 @@ export default class Studio extends Plugin {
     const value = read();
     if (value !== undefined) {
       if (!s.following) {
-        this.following.set(file, value);
         await s.enterFollow(read);
         if (!s.following) {
           s.refresh();
@@ -217,15 +244,9 @@ export default class Studio extends Plugin {
           // A closed MarkdownView may still have a pending Obsidian save.
           for (let n = 0; s.io.present() && !this.markdown(file).length; n++) {
             const raw = await s.io.read();
-            if (
-              editorText(raw) === editorText(this.following.get(file) ?? s.text)
-            )
-              break;
+            if (editorText(raw) === s.text) break;
             if (n >= 20) {
               // Retain the last observed editor buffer if Obsidian has not saved it.
-              new Notice(
-                "通常エディタの保存を確認できません。外部の内容と見比べてください",
-              );
               return false as const;
             }
             await new Promise((resolve) => setTimeout(resolve, 75));
@@ -233,8 +254,14 @@ export default class Studio extends Plugin {
         },
         () => s.following && !this.markdown(file).length,
       );
-      if (!s.following) this.following.delete(file);
-      else if (read() !== undefined) s.follow(read()!);
+      if (s.following) {
+        const reopened = read();
+        if (reopened !== undefined) s.follow(reopened);
+      } else if (s.conflict !== null) {
+        new Notice(
+          "通常エディタの保存を確認できません。外部の内容と見比べてください",
+        );
+      }
     } else s.refresh();
   }
   async closeEditors(file: TFile) {
@@ -308,7 +335,6 @@ export default class Studio extends Plugin {
   release(file: TFile, s: EditSession) {
     if (s.listeners.size || s.dirty || this.sessions.get(file) !== s) return;
     this.sessions.delete(file);
-    this.following.delete(file);
   }
   chooseBase(file: TFile, pick?: (f: TFile) => unknown) {
     choose(
@@ -346,23 +372,31 @@ export default class Studio extends Plugin {
     });
     await w.revealLeaf(target);
   }
+  async openLatest(file: TFile, open: (file: TFile) => Promise<void>) {
+    const latest = this.series(file)
+      .latest.map((v) => this.app.vault.getFileByPath(sibling(file, v.name)))
+      .filter((f): f is TFile => !!f);
+    if (latest.length === 1) return open(latest[0]);
+    if (latest.length) choose(this.app, latest, "最新版を選択", open);
+  }
   async next(file: TFile, view?: DiffView | null) {
     const v = this.app.vault,
       s = this.sessions.get(file);
     const { editable, latest } = this.series(file);
     if (!editable) {
-      const current = v.getFileByPath(sibling(file, latest[0].name));
       if (
-        current &&
-        (await ask(
+        await ask(
           this.app,
-          "最新版（" + current.name + "）から作成してください",
+          "最新版（" +
+            latest.map((v) => v.name).join("、") +
+            "）から作成してください",
           ["最新版で開く"],
-        ))
+        )
       )
-        await this.previous(current);
+        await this.openLatest(file, (f) => this.previous(f));
       return;
     }
+    const now = new Date();
     const check = () => {
       if (
         v.getFileByPath(file.path) !== file ||
@@ -372,6 +406,7 @@ export default class Studio extends Plugin {
       return this.resolver.next(
         file.name,
         this.files(file).map((f) => f.name),
+        now,
       );
     };
     check();
@@ -393,8 +428,17 @@ export default class Studio extends Plugin {
     )
       throw Error("内容が変わりました。保存後に再実行してください");
     const created = await v.create(path, raw);
-    if (keepRight && view?.file === file) await view.selectBase(created);
-    else
-      await this.open(keepRight ? file : created, keepRight ? created : file);
+    if (keepRight) {
+      const existing =
+        view?.file === file && this.views.has(view)
+          ? view
+          : [...this.views].find((v) => v.file === file);
+      if (existing) {
+        await existing.selectBase(created);
+        await this.app.workspace.revealLeaf(existing.leaf);
+        return;
+      }
+    }
+    await this.open(keepRight ? file : created, keepRight ? created : file);
   }
 }

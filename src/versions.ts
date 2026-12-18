@@ -54,7 +54,7 @@ function draft(s: string) {
 }
 export function compile(rule: Rule, o: Options) {
   const pat = half(rule.pattern.normalize("NFC"));
-  const flags = o.ignoreCase ? "iu" : "u";
+  const flags = o.ignoreCase ? "diu" : "du";
   if (rule.kind !== "template") {
     const re = new RegExp(pat, flags);
     if (!pat.includes("(?<base>") || !pat.includes("(?<ver>"))
@@ -132,10 +132,10 @@ export class VersionResolver {
       if (!m?.groups?.base || !m.groups.ver || !r) continue;
       const key = r.parse(m.groups.ver);
       if (Number.isNaN(key)) continue;
-      const index = half(stem).indexOf(m.groups.base, m.index);
+      const [start, end] = m.indices!.groups!.base;
       return {
         name,
-        base: stem.slice(index, index + m.groups.base.length),
+        base: stem.slice(start, end),
         key,
         rule,
         plain: false,
@@ -184,6 +184,7 @@ export class VersionResolver {
       series,
       latest,
       previous,
+      isOlder: (other: string) => older.some((v) => v.name === other),
       duplicate,
       marked,
       editable: !latest.length || latest.some((v) => v.name === name),
@@ -218,6 +219,7 @@ export class VersionResolver {
     if (!Number.isSafeInteger(max + 1)) throw Error("版番号が大きすぎます");
     const next =
       rule.pattern
+        .replace(/\{[^{}]+\}/gu, half)
         .replace(token, (_, t: string) =>
           t === "稿"
             ? "第" + (max + 1) + "稿"

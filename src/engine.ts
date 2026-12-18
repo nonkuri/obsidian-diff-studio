@@ -10,11 +10,11 @@ import {
 } from "./inline";
 import { defaults, editorText, type Options } from "./options";
 
-type Line = { raw: string; key: string; at: number; num: number };
+type Line = { raw: string; key: string; at: number; end: number; num: number };
 export type Row = {
   left: number[];
   right: number[];
-  kind: "equal" | "replace" | "delete" | "add" | "split" | "join" | "ignored";
+  kind: "equal" | "replace" | "delete" | "add" | "split" | "join";
   changes: Span[];
 };
 export type Result = {
@@ -37,13 +37,18 @@ function lines(text: string, o: Options) {
       : 0;
   let at = 0;
   const all = raw.map((s, i) => {
-    const line = { raw: s, key: normalize(s, o), at, num: i + 1 };
+    const line = {
+      raw: o.trim ? s.trimEnd() : s,
+      key: normalize(s, o),
+      at,
+      end: at + s.length,
+      num: i + 1,
+    };
     at += s.length + 1;
     return line;
   });
   return {
     front,
-    all,
     body: all.slice(front).filter((l) => !o.blanks || l.key !== ""),
   };
 }
@@ -104,6 +109,34 @@ function anchors(a: Line[], b: Line[], deadline: number) {
 type Pair = [number, number];
 function join(lines: Line[]) {
   return lines.map((l) => l.raw).join("\n");
+}
+// Map cached offsets in the compact comparison text back to the source.
+// A change can cross ignored spaces or blank lines. Keep these gaps unmarked.
+function sourceRanges(lines: Line[], from: number, to: number) {
+  if (lines.length === 1) return [[lines[0].at + from, lines[0].at + to]];
+  const ranges: number[][] = [];
+  let offset = 0;
+  function add(start: number, end: number) {
+    if (end <= start) return;
+    const prev = ranges.at(-1);
+    if (prev?.[1] === start) prev[1] = end;
+    else ranges.push([start, end]);
+  }
+  for (const line of lines) {
+    const end = offset + line.raw.length;
+    if (from === to && from <= end) {
+      const at = line.at + from - offset;
+      return [[at, at]];
+    }
+    add(
+      line.at + Math.max(0, from - offset),
+      line.at + Math.min(to, end) - offset,
+    );
+    if (to <= end) break;
+    if (from <= end) add(line.end, line.end + 1);
+    offset = end + 1;
+  }
+  return ranges;
 }
 function memo<T>(
   map: Map<string, T>,
@@ -201,12 +234,19 @@ export class DiffEngine {
         }
         result.added += data.added;
         result.deleted += data.deleted;
-        row.changes = data.spans.map((s) => ({
-          a: s.a + a[0].at,
-          b: s.b + a[0].at,
-          x: s.x + b[0].at,
-          y: s.y + b[0].at,
-        }));
+        for (const s of data.spans) {
+          const left = sourceRanges(a, s.a, s.b),
+            right = sourceRanges(b, s.x, s.y);
+          let l = left[0][0],
+            r = right[0][0];
+          for (let i = 0; i < Math.max(left.length, right.length); i++) {
+            const [startA, endA] = left[i] ?? [l, l],
+              [startB, endB] = right[i] ?? [r, r];
+            row.changes.push({ a: startA, b: endA, x: startB, y: endB });
+            l = endA;
+            r = endB;
+          }
+        }
       }
     };
     const align = (a: Line[], b: Line[]) => {

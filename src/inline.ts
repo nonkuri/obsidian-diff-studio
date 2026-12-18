@@ -2,6 +2,9 @@ import { diffArrays } from "diff";
 import { half, type Options } from "./options";
 
 const chars = new Intl.Segmenter("ja", { granularity: "grapheme" });
+export function singleGrapheme(text: string) {
+  return chars.segment(text).containing(0)?.segment.length === text.length;
+}
 const words = new Intl.Segmenter("ja", { granularity: "word" });
 export type Span = { a: number; b: number; x: number; y: number };
 export const normalize = (s: string, o: Options) => {
@@ -13,13 +16,20 @@ export function tokens(raw: string, o: Options) {
   const offsets: number[] = [],
     g: string[] = [];
   const charOptions = { ...o, trim: false };
-  for (const { segment, index } of chars.segment(
-    o.trim ? raw.trimEnd() : raw,
-  )) {
-    offsets.push(index);
-    g.push(normalize(segment, charOptions));
+  let at = 0;
+  for (const line of raw.split("\n")) {
+    const body = o.trim ? line.trimEnd() : line;
+    for (const { segment, index } of chars.segment(body)) {
+      offsets.push(at + index);
+      g.push(normalize(segment, charOptions));
+    }
+    if (at + line.length === raw.length) offsets.push(at + body.length);
+    else {
+      offsets.push(at + line.length);
+      g.push("\n");
+    }
+    at += line.length + 1;
   }
-  offsets.push(o.trim ? raw.trimEnd().length : raw.length);
   const grams = new Map<string, number>();
   for (let i = 1; i < g.length; i++) {
     const key = g[i - 1] + g[i];
@@ -190,9 +200,14 @@ export function sentences(
   let x = 0,
     start = 0,
     idx = 0;
-  for (let y = 1; y <= b.length; y++) {
-    if (y < b.length && !/[。！？]/.test(b[y - 1])) continue;
+  function sentenceEnd(from: number) {
+    let y = from + 1;
+    while (y < b.length && !/[。！？]/.test(b[y - 1])) y++;
     while (y < b.length && /[。！？」』）】]/.test(b[y])) y++;
+    return y;
+  }
+  while (x < b.length) {
+    let y = sentenceEnd(x);
     // Whole sentences removed before the next surviving sentence have no
     // counterpart on the right. Do not count them against that sentence.
     const removed = edits[idx];
@@ -218,7 +233,7 @@ export function sentences(
       )
         break;
       // Keep a replacement spanning a boundary intact.
-      y = Math.max(y, s.y);
+      while (y < s.y) y = sentenceEnd(y);
       deleted += s.b - s.a;
       added += s.y - s.x;
       idx++;

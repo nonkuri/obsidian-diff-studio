@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DiffEngine } from "../src/engine";
+import { tokens, sentences } from "../src/inline";
 import { defaults, type Options } from "../src/options";
 const engine = new DiffEngine();
 const compare = (a: string, b: string, options: Partial<Options> = {}) =>
@@ -63,6 +64,67 @@ test("段落の対応と結合", () => {
   assert.equal(
     compare("……\n昨日\n……\n猫\n……", "……\n昨日\n犬\n……\n猫\n……").hunks.length,
     1,
+  );
+});
+test("空行を無視した分割・結合でも元の行にハイライトする", () => {
+  const line = "朝が来たので彼は窓を開けて外を見た。";
+  for (const gap of ["", "\n\n", "　\n \n"]) {
+    const split = "朝が来たので彼は\n" + gap + "窓を閉めて外を見た。";
+    assert.deepEqual(spans(line, split, { blanks: true }), [
+      ["", "\n"],
+      ["開け", "閉め"],
+    ]);
+    assert.deepEqual(spans(split, line, { blanks: true }), [
+      ["\n", ""],
+      ["閉め", "開け"],
+    ]);
+  }
+});
+test("段落の途中の行末空白を除外し、改行自体は残す", () => {
+  const a = "彼は立ち上がり、窓を開けた。",
+    b = "彼は立ち上がった。   \n窓を開けた。";
+  assert.equal(
+    spans(a, b)
+      .map((s) => s[1])
+      .join(""),
+    "った。\n",
+  );
+  assert.equal(
+    spans(b, a)
+      .map((s) => s[0])
+      .join(""),
+    "った。\n",
+  );
+  assert.equal(
+    spans(a, b, { trim: false })
+      .map((s) => s[1])
+      .join(""),
+    "った。   \n",
+  );
+  assert.deepEqual(tokens("空　\n \n　", defaults).g, ["空", "\n", "\n"]);
+});
+test("変更が文境界をまたぐ場合は次の文末まで含めて変更率を計算する", () => {
+  const a = "あいうえお。かきくけこ。",
+    b = "あ。えおかきくけこ。";
+  assert.deepEqual(spans(a, b, { sentence: 0.4 }), [
+    ["あいうえ", "あ。え"],
+    ["。", ""],
+  ]);
+  assert.deepEqual(spans(a, b, { sentence: 0.35 }), [[a, b]]);
+  const tail = "次の文。";
+  assert.deepEqual(spans(a + tail, b + tail, { grain: "sentence" }), [[a, b]]);
+  const text = Array.from("前。中！」後。");
+  assert.deepEqual(
+    sentences(
+      [
+        { a: 1, b: 3, x: 1, y: 3 },
+        { a: 3, b: 4, x: 3, y: 4 },
+      ],
+      text,
+      text,
+      0,
+    ),
+    [{ a: 0, b: 5, x: 0, y: 5 }],
   );
 });
 test("正規化と統計", () => {

@@ -105,6 +105,12 @@
 .ds-inline .ds-left {
   display: none;
 }
+.ds-labels:has(+ .ds-editors.ds-inline) span:first-child {
+  display: none;
+}
+.ds-labels:has(+ .ds-editors.ds-inline) span:last-child {
+  width: 100%;
+}
 .ds-inline .ds-right {
   width: 100%;
 }

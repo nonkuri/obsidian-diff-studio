@@ -10,7 +10,7 @@ import Studio, { sibling } from "./main";
 import { PairEditor } from "./editor";
 import { EditSession } from "./session";
 import { editorText, grains, type Grain } from "./options";
-import { ask, button, choose, compareExternal, run } from "./dialogs";
+import { ask, button, compareExternal, run } from "./dialogs";
 import { renderSettings } from "./settings";
 import type { Result } from "./engine";
 
@@ -28,6 +28,7 @@ export class DiffView extends ItemView {
   private labels!: HTMLElement;
   private last = "";
   private serial = 0;
+  private loadingBase?: TFile;
   private changed = false;
   private discarded = false;
   recovery?: { file: TFile; base: TFile; session: EditSession; text: string };
@@ -45,6 +46,12 @@ export class DiffView extends ItemView {
   }
   getDisplayText() {
     return this.file ? "差分 · " + this.file.basename : "Diff Studio";
+  }
+  updateTitle() {
+    // Some Obsidian releases expose this hook without public typings.
+    (
+      this.leaf as WorkspaceLeaf & { updateHeader?: () => void }
+    ).updateHeader?.();
   }
   getState() {
     return { left: this.base?.path, right: this.file?.path, grain: this.grain };
@@ -152,29 +159,32 @@ export class DiffView extends ItemView {
     if (!this.editor?.revert())
       new Notice("編集できる変更箇所にカーソルを置いてください");
   }
-  async selectBase(file: TFile) {
+  async selectBase(file: TFile, changed = false) {
     if (file === this.file || file.extension !== "md") return;
     const id = ++this.serial;
+    this.loadingBase = file;
     this.editor?.invalidate();
     let text: string;
     try {
       text = await this.app.vault.read(file);
     } catch (e) {
+      if (id !== this.serial || !this.ready) return;
       this.editor?.schedule(0);
       throw e;
+    } finally {
+      if (id === this.serial) this.loadingBase = undefined;
     }
     if (id !== this.serial || !this.ready) return;
     this.base = file;
-    this.changed = false;
+    this.changed = changed;
     this.editor?.setBase(editorText(text));
     this.refresh();
-    this.app.workspace.requestSaveLayout();
+    if (!changed) this.app.workspace.requestSaveLayout();
   }
   async reloadBase(changed: boolean) {
-    if (!this.base) return;
-    await this.selectBase(this.base);
-    this.changed = changed;
-    this.refresh();
+    if (!this.base || (this.loadingBase && this.loadingBase !== this.base))
+      return;
+    await this.selectBase(this.base, changed);
   }
   private onSession = () => {
     const s = this.session!;
@@ -185,6 +195,7 @@ export class DiffView extends ItemView {
       s.backupFailed,
       s.failure,
       s.switching,
+      s.canEdit(this.editor),
     ].join("|");
     if (key !== this.last) {
       this.last = key;
@@ -193,18 +204,13 @@ export class DiffView extends ItemView {
   };
   private latest() {
     const file = this.file!;
-    const latest = this.plugin
-      .series(file)
-      .latest.map((v) => this.app.vault.getFileByPath(sibling(file, v.name)))
-      .filter((f): f is TFile => !!f);
     const open = (f: TFile) =>
       this.base &&
       this.base !== f &&
       this.app.vault.getFileByPath(this.base.path) === this.base
         ? this.plugin.open(f, this.base)
         : this.plugin.previous(f);
-    if (latest.length === 1) return open(latest[0]);
-    choose(this.app, latest, "最新版を選択", open);
+    return this.plugin.openLatest(file, open);
   }
   refresh() {
     if (!this.ready || !this.file || !this.base || !this.session) return;
@@ -270,7 +276,7 @@ export class DiffView extends ItemView {
     this.labels.empty();
     this.labels.createSpan({ text: b.name + "（読み取り専用）" });
     this.labels.createSpan({
-      text: f.name + (s.editable ? "" : "（読み取り専用）"),
+      text: f.name + (s.canEdit(this.editor) ? "" : "（読み取り専用）"),
     });
     this.status.setText(
       s.status === "deleted"
@@ -306,8 +312,9 @@ export class DiffView extends ItemView {
       button(m, "元の名前で保存し直す", () => this.saveAs(f.path)).disabled =
         !!v.getAbstractFileByPath(f.path);
       button(m, "閉じる", async () => {
+        const version = s.version;
         if (await ask(this.app, "内容を破棄して閉じますか？", ["閉じる"])) {
-          await s.resolve();
+          await s.resolve(undefined, version);
           this.discarded = true;
           this.leaf.detach();
         }
@@ -361,12 +368,14 @@ export class DiffView extends ItemView {
       button(m, "別名で保存する", () => this.saveAs());
   }
   private async discard() {
+    const s = this.session!,
+      version = s.version;
     if (await ask(this.app, "未保存の内容を捨てますか？", ["捨てる"])) {
-      await this.session!.resolve();
-      await this.plugin.syncMode(this.file!, this.session!);
+      await s.resolve(undefined, version);
+      await this.plugin.syncMode(this.file!, s);
     }
   }
-  private async saveAs(target?: string) {
+  private async saveAs(target?: string, version = this.session!.version) {
     const f = this.file!,
       s = this.session!;
     const path =
@@ -378,7 +387,7 @@ export class DiffView extends ItemView {
         f.path.slice(0, -3) + " コピー.md",
       ));
     if (!path) return;
-    await s.resolve(path);
+    await s.resolve(path, version, !this.ready);
     if (s.status === "deleted") {
       const file = this.app.vault.getFileByPath(path);
       if (
@@ -405,6 +414,7 @@ export class DiffView extends ItemView {
     if (!s || !f || !b) return;
     s.listeners.delete(this.onSession);
     this.plugin.views.delete(this);
+    this.loadingBase = undefined;
     const wasWaiting = s.waiting;
     await s.flush();
     if (
@@ -413,6 +423,7 @@ export class DiffView extends ItemView {
       !this.discarded &&
       !s.listeners.size
     ) {
+      const version = s.version;
       const answer = wasWaiting
         ? await ask(this.app, "未保存の内容があります", [
             "別名で保存する",
@@ -420,8 +431,10 @@ export class DiffView extends ItemView {
           ])
         : undefined;
       try {
-        if (answer === "別名で保存する") await this.saveAs();
-        if (answer === "未保存の内容を捨てる") await this.discard();
+        if (s.listeners.size || this.plugin.sessions.get(f) !== s) return;
+        if (answer === "別名で保存する") await this.saveAs(undefined, version);
+        if (answer === "未保存の内容を捨てる")
+          await s.resolve(undefined, version, true);
       } catch (e) {
         new Notice(String(e));
       }
@@ -430,7 +443,13 @@ export class DiffView extends ItemView {
         setTimeout(
           () =>
             run(async () => {
-              if (this.plugin.closing || s.listeners.size) return;
+              if (
+                this.plugin.closing ||
+                s.listeners.size ||
+                !s.dirty ||
+                this.plugin.sessions.get(f) !== s
+              )
+                return;
               const leaf = this.app.workspace.getLeaf("tab");
               const view = new DiffView(leaf, this.plugin);
               view.recovery = { file: f, base: b, session: s, text };
