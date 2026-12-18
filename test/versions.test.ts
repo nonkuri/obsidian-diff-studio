@@ -73,8 +73,22 @@ test("ひな形、優先順位、区切り文字", () => {
   ])
     assert.equal(mixed.parse(s), null);
 });
+test("印のない原稿は既定で最新版とし、保存済みの設定は維持する", () => {
+  const v = new VersionResolver(loadOptions(null));
+  const names = ["第3章.md", "第3章 ver002.md"];
+  const current = v.resolve("第3章.md", names);
+  assert.equal(current.previous[0].name, "第3章 ver002.md");
+  assert.equal(v.resolve("第3章 ver002.md", names).editable, false);
+  assert.deepEqual(v.next("第3章.md", names), {
+    name: "第3章 ver003.md",
+    keepRight: true,
+  });
+  assert.equal(loadOptions({ swapSides: true }).plain, "latest");
+  for (const plain of ["exclude", "oldest"] as const)
+    assert.equal(loadOptions({ plain }).plain, plain);
+});
 test("重複、別系列、次の版", () => {
-  const v = make([0, 1]);
+  const v = make([0, 1], { plain: "exclude" });
   const names = [
     "章 ver002.md",
     "章_Ver2.md",

@@ -630,8 +630,6 @@ try {
   );
   await page.evaluate(async () => {
     const plain = await app.vault.create("無印.md", "章の最初");
-    studio.options.plain = "latest";
-    await studio.update();
     await studio.next(plain);
     window.plainView = [...studio.views].at(-1);
     if (plainView.file !== plain || plainView.base.name !== "無印 ver001.md")

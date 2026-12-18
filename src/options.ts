@@ -17,7 +17,7 @@ export const defaults = {
   rules: [{ pattern: presets[0], enabled: true, kind: "template" }] as Rule[],
   ignoreCase: true,
   separators: true,
-  plain: "exclude" as "exclude" | "latest" | "oldest",
+  plain: "latest" as "exclude" | "latest" | "oldest",
   yaml: true,
   trim: true,
   spaces: false,
