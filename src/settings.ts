@@ -42,14 +42,16 @@ export function renderSettings(
     );
   }
   function select(
-    key: keyof Options,
+    key: {
+      [K in keyof Options]: Options[K] extends string ? K : never;
+    }[keyof Options],
     title: string,
     choices: Record<string, string>,
   ) {
     new Setting(el).setName(title).addDropdown((d) =>
       d
         .addOptions(choices)
-        .setValue(String(o[key]))
+        .setValue(o[key])
         .onChange((v) => {
           Object.assign(o, { [key]: v });
           save();
@@ -113,9 +115,9 @@ export function renderSettings(
         compile(edit, o);
         const pattern = edit.kind === "template" ? half(edit.pattern) : "";
         warning.setText(
-          /\{原稿名\}[ _　-]*\{番号/.test(pattern)
+          /\{原稿名\}[ _\u3000-]*\{番号/.test(pattern)
             ? "chapter3 や 第3話_2 のような名前も版と判定されます"
-            : /\{番号(?::\d+)?\}[ _　-]*\{原稿名\}/.test(pattern)
+            : /\{番号(?::\d+)?\}[ _\u3000-]*\{原稿名\}/.test(pattern)
               ? "3chapter や 2_第3話 のような名前も版と判定されます"
               : "",
         );

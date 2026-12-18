@@ -75,7 +75,10 @@ export const padding = StateField.define<DecorationSet>({
   provide: (f) => EditorView.decorations.from(f),
 });
 export const decoration = StateField.define<Paint>({
-  create: () => ({ marks: Decoration.none, markers: RangeSet.empty }),
+  create: () => ({
+    marks: Decoration.none,
+    markers: RangeSet.of<GutterMarker>([]),
+  }),
   update(v, tr) {
     for (const e of tr.effects) if (e.is(paint)) return e.value;
     if (!tr.docChanged) return v;
@@ -144,8 +147,8 @@ export function decorate(
     }
   }
   const spaces = (from: number, to: number) => {
-    for (const m of doc.sliceString(from, to).matchAll(/[ 　\t]/g)) {
-      const pos = from + m.index!;
+    for (const m of doc.sliceString(from, to).matchAll(/[ \u3000\t]/g)) {
+      const pos = from + m.index;
       marks.push(
         Decoration.mark({
           class: "ds-whitespace",

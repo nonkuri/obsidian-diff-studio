@@ -58,10 +58,11 @@ export function patchText(before: string, after: string) {
   }
   return changes;
 }
-const aborted = Symbol("aborted");
+class Aborted extends Error {}
+const aborted = new Aborted("aborted");
 export class EditSession {
   private document: EditorState;
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: number;
   private queue = Promise.resolve();
   private deferred = false;
   private pending = false;
@@ -137,11 +138,11 @@ export class EditSession {
     return promise;
   }
   async idle() {
+    let q;
     do {
-      const q = this.queue;
+      q = this.queue;
       await q;
-      if (q === this.queue) break;
-    } while (true);
+    } while (q !== this.queue);
   }
   refresh() {
     this.missing = !this.io.present();
@@ -149,16 +150,16 @@ export class EditSession {
     const changed = this.previous !== this.status;
     this.previous = this.status;
     if (changed && this.dirty) {
-      clearTimeout(this.timer);
+      window.clearTimeout(this.timer);
       if (this.waiting) void this.protect();
       else this.schedule();
     }
     this.emit();
   }
   private schedule() {
-    clearTimeout(this.timer);
+    window.clearTimeout(this.timer);
     if (!this.dirty || this.composing || this.following) return;
-    this.timer = setTimeout(() => void this.flush(), this.io.delay());
+    this.timer = window.setTimeout(() => void this.flush(), this.io.delay());
   }
   private accept(tr: Transaction, source?: unknown) {
     this.document = tr.state;
@@ -203,7 +204,7 @@ export class EditSession {
     if (active) {
       if (!this.canEdit(source)) return false;
       this.compositionOwner = source ?? this;
-      clearTimeout(this.timer);
+      window.clearTimeout(this.timer);
       this.emit();
       return true;
     }
@@ -292,7 +293,7 @@ export class EditSession {
     });
   }
   async flush() {
-    clearTimeout(this.timer);
+    window.clearTimeout(this.timer);
     await this.save();
     if (this.waiting) await this.protect();
     await this.idle();
@@ -365,7 +366,7 @@ export class EditSession {
       this.dirty = false;
       this.failure = "";
       this.conflict = null;
-      clearTimeout(this.timer);
+      window.clearTimeout(this.timer);
       await this.cleanup();
       this.refresh();
     });

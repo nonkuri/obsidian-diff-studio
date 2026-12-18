@@ -8,7 +8,7 @@ import {
   type WorkspaceLeaf,
 } from "obsidian";
 import { EditSession, type Storage } from "./session";
-import { loadOptions, editorText } from "./options";
+import { loadOptions, editorText, type Options } from "./options";
 import { VersionResolver } from "./versions";
 import { DiffView, TYPE } from "./view";
 import { StudioSettings } from "./settings";
@@ -24,7 +24,9 @@ export default class Studio extends Plugin {
   private opening = new Map<TFile, Promise<EditSession>>();
   closing = false;
   async onload() {
-    this.options = loadOptions(await this.loadData());
+    this.options = loadOptions(
+      (await this.loadData()) as Partial<Options> | null,
+    );
     this.resolver = new VersionResolver(this.options);
     this.registerView(TYPE, (leaf) => new DiffView(leaf, this));
     this.addSettingTab(new StudioSettings(this.app, this));
@@ -249,7 +251,7 @@ export default class Studio extends Plugin {
               // Retain the last observed editor buffer if Obsidian has not saved it.
               return false as const;
             }
-            await new Promise((resolve) => setTimeout(resolve, 75));
+            await new Promise((resolve) => window.setTimeout(resolve, 75));
           }
         },
         () => s.following && !this.markdown(file).length,

@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { EditorState } from "@codemirror/state";
 import { EditSession, type Storage } from "../src/session";
+// The session uses window timers, as Obsidian requires for popout windows.
+(globalThis as { window?: unknown }).window ??= globalThis;
 function setup(raw = "本文") {
   const state = {
     raw,

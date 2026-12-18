@@ -8,18 +8,25 @@
     "@types/node": "^24.19.5",
     "diff": "^9.0.0",
     "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "obsidian": "^1.16.0",
     "prettier": "^3.10.3",
     "tsx": "^4.23.16",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0"
   },
   "name": "diff-studio",
   "version": "0.1.0",
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
-    "test": "tsx --test test/*.test.ts",
     "dev": "node build.mjs",
-    "test:obsidian": "node test/obsidian.mjs"
+    "lint": "eslint .",
+    "test": "tsx --test test/*.test.ts",
+    "test:obsidian": "node test/obsidian.mjs",
+    "version": "node version-bump.mjs && git add manifest.json versions.json"
   },
-  "private": true
+  "private": true,
+  "description": "Compare Japanese manuscript drafts in Obsidian.",
+  "license": "MIT"
 }

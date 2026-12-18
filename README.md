@@ -2,9 +2,14 @@
 
 Obsidian デスクトップ版で、前の版を見ながら日本語原稿を推敲するプラグインです。版ごとに通常の Markdown ファイルを使います。
 
+Diff Studio compares a Japanese manuscript with its previous draft and lets you keep editing the latest draft while the diff stays open. Drafts are ordinary Markdown files in the same folder, told apart by their file names (for example `Chapter 3 ver001.md`). The diff understands Japanese text: it compares by character, word or sentence, and keeps ruby, emphasis marks and punctuation runs such as `……` together. Older drafts are always read-only. The interface is in Japanese.
+
 ## 導入
 
-Obsidian 1.15.1 以降を使用します。Vault の `.obsidian/plugins/diff-studio/` に `main.js`、`manifest.json`、`styles.css` を置き、Obsidian を再起動してコミュニティプラグインの一覧で Diff Studio を有効にします。ZIP にはこの 3 ファイルが直下に入っています。
+Obsidian 1.15.1 以降のデスクトップ版で使用します。
+
+- コミュニティプラグインから導入する場合: 設定の「コミュニティプラグイン」で「閲覧」を押し、Diff Studio を検索してインストールし、有効にします。
+- 手動で導入する場合: [Releases](https://github.com/nonkuri/obsidian-diff-studio/releases) から `main.js`、`manifest.json`、`styles.css` を取得し、Vault の `.obsidian/plugins/diff-studio/` に置きます。Obsidian を再起動し、コミュニティプラグインの一覧で Diff Studio を有効にします。
 
 ## 最初の比較
 
@@ -30,6 +35,7 @@ Node.js 24 で検証しています。
 
 ```sh
 npm ci
+npm run lint
 npm run build
 npm test
 npm run test:obsidian
@@ -38,3 +44,21 @@ npm run test:obsidian
 最後のコマンドはデスクトップ版 Obsidian を別プロファイルで起動し、一時 Vault にビルド済みのプラグインとテスト用原稿を作成します。Windows のユーザー別インストール先以外を使う場合は、環境変数 `OBSIDIAN_EXE` に実行ファイルを指定します。テスト用ディレクトリは OS の一時フォルダに `diff-studio-` で始まる名前で作成されます。
 
 [仕様書と技術検証の記録](docs/SPEC.md) を参照してください。
+
+### リリース
+
+1. `npm version patch`（または `minor`、`major`）を実行します。`manifest.json` と `versions.json` の版番号が更新され、`v` の付かないタグ（例 `0.1.1`）が作られます。
+2. `git push --follow-tags` でタグを送ると、GitHub Actions が lint・テスト・ビルドを実行し、`main.js`、`manifest.json`、`styles.css` を添付した下書きのリリースを作ります。
+3. GitHub でリリースノートを書き、公開します。
+
+リポジトリの Settings → Actions → General → Workflow permissions は「Read and write permissions」にしてください。
+
+## 通信とデータの扱い
+
+- ネットワーク通信は行いません。テレメトリ（利用状況の送信）もありません。
+- 読み書きするのは Vault 内のファイルだけです。原稿の保存、次の版の作成、競合時の `【退避】` ファイルの作成と、解消後のゴミ箱への移動を行います。ゴミ箱の扱いは Obsidian の設定に従います。
+- 設定はプラグインのフォルダの `data.json` に保存されます。
+
+## ライセンス
+
+[MIT License](LICENSE) です。`main.js` には [diff](https://github.com/kpdecker/jsdiff)（BSD-3-Clause）と CodeMirror 関連のパッケージ（MIT）を同梱しており、それぞれのライセンス文を `main.js` の先頭に収録しています。

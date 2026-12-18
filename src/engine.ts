@@ -152,6 +152,15 @@ function memo<T>(
   }
   return value;
 }
+export type WorkerRequest = {
+  generation: number;
+  left: string;
+  right: string;
+  options: Options;
+};
+export type WorkerReply =
+  | { generation: number; result: Result; error?: undefined }
+  | { generation: number; error: string; result?: undefined };
 export class DiffEngine {
   private scores = new Map<string, number>();
   private cache = new Map<string, ReturnType<typeof compareTokens>>();

@@ -442,7 +442,7 @@ export class DiffView extends ItemView {
       }
       if (s.dirty) {
         // ItemView.onClose cannot cancel the host's close. Reattach the live buffer.
-        setTimeout(
+        window.setTimeout(
           () =>
             run(async () => {
               if (

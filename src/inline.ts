@@ -10,7 +10,7 @@ export type Span = { a: number; b: number; x: number; y: number };
 export const normalize = (s: string, o: Options) => {
   let t = (o.trim ? s.trimEnd() : s).normalize("NFC");
   if (o.width) t = half(t);
-  return o.spaces ? t.replace(/　/g, " ") : t;
+  return o.spaces ? t.replace(/\u3000/g, " ") : t;
 };
 export function tokens(raw: string, o: Options) {
   const offsets: number[] = [],
@@ -118,12 +118,12 @@ function units(g: string[], ruby: boolean) {
   let at = 0,
     i = 0;
   for (const m of text.matchAll(
-    /…{2,}|―{2,}|[！？]+　?|｜[^《》\n]+《[^《》\n]+》|(?<![\p{Script=Han}々])[\p{Script=Han}々]+《[^《》\n]+》|《《[^《》\n]+》》/gu,
+    /…{2,}|―{2,}|[！？]+\u3000?|｜[^《》\n]+《[^《》\n]+》|(?<![\p{Script=Han}々])[\p{Script=Han}々]+《[^《》\n]+》|《《[^《》\n]+》》/gu,
   )) {
     if (!ruby && m[0].includes("《")) continue;
-    while (at < m.index!) at += g[i++].length;
+    while (at < m.index) at += g[i++].length;
     const start = i;
-    while (at < m.index! + m[0].length) at += g[i++].length;
+    while (at < m.index + m[0].length) at += g[i++].length;
     out.push([start, i]);
   }
   return out;

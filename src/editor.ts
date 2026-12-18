@@ -7,7 +7,7 @@ import {
 import { EditorView, keymap, lineNumbers, Decoration } from "@codemirror/view";
 import { defaultKeymap } from "@codemirror/commands";
 import { searchKeymap } from "@codemirror/search";
-import { DiffEngine, type Result } from "./engine";
+import { DiffEngine, type Result, type WorkerReply } from "./engine";
 import {
   decorate,
   decoration,
@@ -46,7 +46,7 @@ export class PairEditor {
   private worker?: Worker;
   private fallback?: DiffEngine;
   private observer: ResizeObserver;
-  private timer?: ReturnType<typeof setTimeout>;
+  private timer?: number;
   private generation = 0;
   private applied = -1;
   private expanded = new Set<string>();
@@ -182,7 +182,7 @@ export class PairEditor {
       } finally {
         URL.revokeObjectURL(url);
       }
-      this.worker.onmessage = ({ data }) =>
+      this.worker.onmessage = ({ data }: MessageEvent<WorkerReply>) =>
         this.receive(data.generation, data.error ?? data.result);
       this.worker.onerror = () => {
         this.worker?.terminate();
@@ -270,12 +270,12 @@ export class PairEditor {
   }
   invalidate() {
     this.generation++;
-    clearTimeout(this.timer);
+    window.clearTimeout(this.timer);
   }
   schedule(delay = this.options.delay) {
     this.invalidate();
     if (this.activeIme || this.disposed) return;
-    this.timer = setTimeout(() => {
+    this.timer = window.setTimeout(() => {
       const generation = this.generation,
         left = this.left.state.doc.toString(),
         right = this.right.state.doc.toString();
@@ -349,7 +349,7 @@ export class PairEditor {
       this.applied !== this.generation
     )
       return;
-    this.measureFrame = requestAnimationFrame(() => {
+    this.measureFrame = window.requestAnimationFrame(() => {
       this.measureFrame = 0;
       const r = this.result;
       if (
@@ -490,7 +490,7 @@ export class PairEditor {
   destroy() {
     this.disposed = true;
     this.invalidate();
-    cancelAnimationFrame(this.measureFrame);
+    window.cancelAnimationFrame(this.measureFrame);
     this.session?.listeners.delete(this.onSession);
     if (this.activeIme) this.session?.composition(false, this);
     this.observer.disconnect();

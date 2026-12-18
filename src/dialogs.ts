@@ -54,12 +54,12 @@ export function ask(
             ? null
             : this.contentEl.createEl("input", { type: "text", value });
         if (input) {
-          input.style.width = "100%";
+          input.addClass("ds-prompt-input");
           input.select();
         }
         const row = this.contentEl.createDiv("modal-button-container");
         input?.addEventListener("keydown", (e) => {
-          if (e.key !== "Enter" || e.isComposing || e.keyCode === 229) return;
+          if (e.key !== "Enter" || e.isComposing) return;
           e.preventDefault();
           row.querySelector("button")?.click();
         });

@@ -8,7 +8,7 @@ type Version = {
   plain: boolean;
 };
 const escape = (s: string) => s.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
-const sep = /[ _　-]+$/;
+const sep = /[ _\u3000-]+$/;
 const token = /\{(番号(?::[1-9]\d?)?|稿|日付:[^{}]+)\}/gu;
 const parts = /YYYY|MM|DD|HH|mm/g;
 export function stamp(date: Date, format = "YYYYMMDD-HHmmss") {
@@ -27,7 +27,7 @@ export function stamp(date: Date, format = "YYYYMMDD-HHmmss") {
 function dateKey(value: string, format: string) {
   const p: Record<string, number> = { YYYY: 2000, MM: 1, DD: 1, HH: 0, mm: 0 };
   for (const m of format.matchAll(parts))
-    p[m[0]] = Number(value.slice(m.index!, m.index! + m[0].length));
+    p[m[0]] = Number(value.slice(m.index, m.index + m[0].length));
   const d = new Date(Date.UTC(p.YYYY, p.MM - 1, p.DD, p.HH, p.mm));
   if (
     d.getUTCFullYear() !== p.YYYY ||
@@ -95,9 +95,10 @@ export function compile(rule: Rule, o: Options) {
     ver = escape(format).replace(parts, (k) => "\\d{" + k.length + "}");
     parse = (s) => dateKey(s, format);
   }
-  const forward = pat.indexOf("{原稿名}") < matches[0].index!;
+  const forward = pat.indexOf("{原稿名}") < matches[0].index;
   let [prefix, between, suffix] = pat.split(/\{[^{}]+\}/);
-  if (o.separators) between = between.replace(forward ? /^[ _　-]+/ : sep, "");
+  if (o.separators)
+    between = between.replace(forward ? /^[ _\u3000-]+/ : sep, "");
   const gap = o.separators ? "[ _　-]*" : "";
   const base = "(?<base>.+?)",
     version = "(?<ver>" + ver + ")";

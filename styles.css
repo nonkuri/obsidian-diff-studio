@@ -274,3 +274,7 @@
 .ds-rules .ds-controls {
   margin-block: 6px;
 }
+
+.ds-prompt-input {
+  width: 100%;
+}

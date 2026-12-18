@@ -1,12 +1,11 @@
-import { DiffEngine } from "./engine";
+import { DiffEngine, type WorkerReply, type WorkerRequest } from "./engine";
 const engine = new DiffEngine();
-self.onmessage = ({ data: { generation, left, right, options } }) => {
+const reply = (message: WorkerReply) => self.postMessage(message);
+self.onmessage = ({ data }: MessageEvent<WorkerRequest>) => {
+  const { generation, left, right, options } = data;
   try {
-    self.postMessage({
-      generation,
-      result: engine.compare(left, right, options),
-    });
+    reply({ generation, result: engine.compare(left, right, options) });
   } catch (e) {
-    self.postMessage({ generation, error: String(e) });
+    reply({ generation, error: String(e) });
   }
 };
