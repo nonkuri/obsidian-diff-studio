@@ -188,6 +188,32 @@ try {
   await page.waitForFunction(
     async () => (await studio.loadData())?.swapSides === true,
   );
+  const mode = await findControl((frame) =>
+    frame
+      .locator(".setting-item")
+      .filter({ hasText: "表示モード" })
+      .getByRole("combobox"),
+  );
+  assert.equal(await mode.inputValue(), "auto");
+  const setMode = async (label, value) => {
+    await mode.selectOption({ label });
+    await page.waitForFunction(
+      async (expected) => (await studio.loadData())?.displayMode === expected,
+      value,
+    );
+  };
+  await setMode("インライン表示", "inline");
+  await page.waitForSelector(".ds-inline .ds-removed");
+  await setMode("左右表示", "split");
+  await page.setViewportSize({ width: 700, height: 700 });
+  await page.waitForFunction(
+    () => current().contentEl.querySelector(".ds-editors").clientWidth < 700,
+  );
+  await checkLayout(true);
+  await setMode("自動", "auto");
+  await page.waitForSelector(".ds-inline .ds-removed");
+  await page.setViewportSize({ width: 1500, height: 920 });
+  await page.waitForSelector(".ds-editors.ds-swapped:visible");
   await toggle.press("Escape");
   await checkLayout(true);
   assert.deepEqual(await legendColors(), standard);

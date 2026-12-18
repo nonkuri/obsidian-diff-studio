@@ -224,6 +224,12 @@ export function renderSettings(
   number("sentence", "文全体を置換する変更率（%）", 0, 100, 100);
   toggle("ruby", "ルビ・傍点記法をひとかたまりで扱う");
   section("表示");
+  select("displayMode", "表示モード", {
+    auto: "自動",
+    split: "左右表示",
+    inline: "インライン表示",
+  });
+  number("narrow", "自動でインライン表示に切り替える幅（px）", 0, 5000);
   toggle("swapSides", "左右を入れ替える（左に比較対象、右に基準版）");
   toggle("blue", "青／橙の配色");
   toggle("lines", "取り消し線・下線を付ける");
@@ -235,7 +241,6 @@ export function renderSettings(
   toggle("fold", "未変更部分を折りたたむ");
   number("context", "前後に残す段落数", 0, 1000);
   toggle("paper", "原稿用紙換算を表示");
-  number("narrow", "インライン表示に切り替える幅（px）", 0, 5000);
   section("編集");
   number("delay", "差分の再計算まで（ms）", 0, 60000);
   number("saveDelay", "自動保存まで（ms）", 0, 60000);

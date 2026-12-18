@@ -27,6 +27,7 @@ export const defaults = {
   similarity: 0.5,
   sentence: 0.6,
   ruby: true,
+  displayMode: "auto" as "auto" | "split" | "inline",
   swapSides: false,
   blue: false,
   lines: false,

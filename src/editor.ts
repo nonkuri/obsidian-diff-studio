@@ -256,7 +256,10 @@ export class PairEditor {
   }
   private resize() {
     const width = this.host.clientWidth;
-    const inline = width > 0 && width < this.options.narrow;
+    const { displayMode, narrow } = this.options;
+    const inline =
+      displayMode === "inline" ||
+      (displayMode === "auto" && width > 0 && width < narrow);
     this.host.classList.toggle("ds-inline", inline);
     // "left" and "right" keep their comparison roles regardless of screen position.
     this.host.classList.toggle("ds-swapped", !inline && this.options.swapSides);
