@@ -1,7 +1,7 @@
 {
   "id": "diff-studio",
   "name": "Diff Studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minAppVersion": "1.15.1",
   "description": "Compare Japanese manuscript drafts with the previous version found by file name, and keep editing the latest draft while the diff stays open.",
   "author": "nonkuri",
