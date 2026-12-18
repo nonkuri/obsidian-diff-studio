@@ -88,6 +88,18 @@ export function ask(
     new Dialog(app).open();
   });
 }
+export function renderLegend(parent: HTMLElement) {
+  const legend = parent.createDiv({
+    cls: "ds-legend",
+    attr: { role: "group", "aria-label": "差分の凡例" },
+  });
+  legend.createSpan({ text: "凡例" });
+  legend.createSpan({ cls: "ds-key-del ds-key-text", text: "− 削除" });
+  legend.createSpan({ cls: "ds-key-add ds-key-text", text: "+ 追加" });
+  legend.createSpan({ cls: "ds-key-del ds-key-whole", text: "− 段落削除" });
+  legend.createSpan({ cls: "ds-key-add ds-key-whole", text: "+ 段落追加" });
+  legend.createSpan({ cls: "ds-key-replaced", text: "~ 変更のある段落" });
+}
 export function compareExternal(
   app: App,
   left: string,
@@ -99,6 +111,7 @@ export function compareExternal(
     onOpen() {
       this.modalEl.addClass("ds-preview");
       this.titleEl.setText("外部の内容と見比べる（読み取り専用）");
+      renderLegend(this.contentEl);
       const labels = this.contentEl.createDiv("ds-labels");
       labels.createSpan({ text: "外部の内容" });
       labels.createSpan({ text: "未保存の内容" });

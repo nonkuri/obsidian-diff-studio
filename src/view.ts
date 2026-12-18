@@ -10,7 +10,7 @@ import Studio, { sibling } from "./main";
 import { PairEditor } from "./editor";
 import { EditSession } from "./session";
 import { editorText, grains, type Grain } from "./options";
-import { ask, button, compareExternal, run } from "./dialogs";
+import { ask, button, compareExternal, renderLegend, run } from "./dialogs";
 import { renderSettings } from "./settings";
 import type { Result } from "./engine";
 
@@ -100,8 +100,10 @@ export class DiffView extends ItemView {
     const header = this.contentEl.createDiv("ds-header");
     this.controls = header.createDiv("ds-controls");
     const line = header.createDiv("ds-info");
-    this.stats = line.createSpan({ text: "比較中…" });
-    this.status = line.createSpan();
+    const summary = line.createDiv("ds-summary");
+    this.stats = summary.createSpan({ text: "比較中…" });
+    this.status = summary.createSpan();
+    renderLegend(line);
     this.messages = header.createDiv("ds-messages");
     this.labels = this.contentEl.createDiv("ds-labels");
     this.editor = new PairEditor(

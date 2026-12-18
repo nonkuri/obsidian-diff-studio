@@ -22,6 +22,8 @@
 }
 .ds-controls,
 .ds-info,
+.ds-summary,
+.ds-legend,
 .ds-messages {
   display: flex;
   align-items: center;
@@ -47,8 +49,26 @@
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
-.ds-info span:last-child {
+.ds-summary {
+  column-gap: 14px;
+}
+.ds-summary span:last-child {
   color: var(--text-normal);
+}
+.ds-legend {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.ds-legend span {
+  white-space: nowrap;
+}
+.ds-legend span:not(:first-child) {
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--text-normal);
+}
+.ds-preview .ds-legend {
+  margin-bottom: 8px;
 }
 .ds-messages:not(:empty) {
   margin-top: 8px;
@@ -78,10 +98,13 @@
   position: relative;
   flex: 1;
   min-height: 0;
+}
+.ds-root,
+.ds-preview {
   --ds-del: var(--color-red-rgb, 220, 70, 80);
   --ds-add: var(--color-green-rgb, 40, 170, 110);
 }
-.ds-editors.ds-blue {
+:is(.ds-root, .ds-preview):has(.ds-editors.ds-blue) {
   --ds-del: 228, 132, 40;
   --ds-add: 52, 139, 235;
 }
@@ -93,9 +116,13 @@
   width: 50%;
   height: 100%;
   min-width: 0;
+}
+.ds-right,
+.ds-key-add {
   --ds-color: var(--ds-add);
 }
-.ds-left {
+.ds-left,
+.ds-key-del {
   --ds-color: var(--ds-del);
 }
 .ds-editors:not(.ds-swapped) .ds-left,
@@ -147,14 +174,17 @@
 .ds-editors .cm-lineNumbers span {
   color: var(--text-muted);
 }
-.ds-whole {
+.ds-whole,
+.ds-key-whole {
   background: rgba(var(--ds-color), 0.12);
 }
-.ds-replaced {
+.ds-replaced,
+.ds-key-replaced {
   background: rgba(225, 182, 40, 0.095);
 }
 .ds-change,
-.ds-newline {
+.ds-newline,
+.ds-key-text {
   background: rgba(var(--ds-color), 0.27);
   border-radius: 2px;
 }
@@ -171,12 +201,18 @@
   display: inline-block;
   min-width: 0.4em;
 }
-.ds-lines .ds-left .ds-change,
-.ds-removed {
+.ds-lines .ds-left .ds-change {
   text-decoration: line-through;
 }
-.ds-removed {
+.ds-removed,
+:is(.ds-root, .ds-preview):has(.ds-inline) .ds-key-del {
+  text-decoration: line-through;
   background: rgba(var(--ds-del), 0.21);
+}
+:is(.ds-root, .ds-preview):has(.ds-inline) .ds-key-del.ds-key-whole {
+  display: none;
+}
+.ds-removed {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

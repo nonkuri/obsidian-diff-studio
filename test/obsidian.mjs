@@ -110,6 +110,29 @@ try {
   }, b);
   await page.waitForSelector(".ds-right .ds-change");
   console.log(await page.locator(".ds-header").innerText());
+  const legendColors = async () =>
+    page.evaluate(() => {
+      const root = current().contentEl;
+      const color = (selector) =>
+        getComputedStyle(root.querySelector(selector)).backgroundColor;
+      return {
+        legend: [
+          ...root.querySelectorAll(".ds-legend span:not(:first-child)"),
+        ].map((el) => getComputedStyle(el).backgroundColor),
+        text: [color(".ds-left .ds-change"), color(".ds-right .ds-change")],
+        paragraph: color(".ds-replaced"),
+      };
+    });
+  const standard = await legendColors();
+  assert.deepEqual(standard.legend.slice(0, 2), standard.text);
+  assert.equal(standard.legend[4], standard.paragraph);
+  assert.equal(new Set(standard.legend).size, 5);
+  if (process.env.DIFF_SCREENSHOT) {
+    console.log("Screenshots", root);
+    await page
+      .locator(".ds-legend")
+      .screenshot({ path: join(root, "legend.png") });
+  }
   assert.deepEqual(
     await page.locator(".ds-left .ds-change").allTextContents(),
     ["私", "昨日", "へ", "分か"],
@@ -167,6 +190,7 @@ try {
   );
   await toggle.press("Escape");
   await checkLayout(true);
+  assert.deepEqual(await legendColors(), standard);
   await page.evaluate(async () => {
     const v = current(),
       e = v.editor;
@@ -225,7 +249,14 @@ try {
   await page.waitForFunction(
     () => current().editor.generation === current().editor.applied,
   );
-  console.log("Swapped panes, filename labels and persisted setting OK");
+  const alternate = await legendColors();
+  assert.deepEqual(alternate.legend.slice(0, 2), alternate.text);
+  assert.equal(alternate.legend[4], standard.paragraph);
+  for (let i = 0; i < 4; i++)
+    assert.notEqual(alternate.legend[i], standard.legend[i]);
+  console.log(
+    "Swapped panes, filename labels, legend colors and persisted setting OK",
+  );
   assert.equal(
     await page.locator(".ds-left .cm-content").getAttribute("contenteditable"),
     "false",
@@ -297,6 +328,20 @@ try {
     app.vault.getMarkdownFiles().some((f) => f.name.startsWith("【退避】")),
   );
   assert.equal(readFileSync(join(vault, b), "utf8"), "外部");
+  await page.getByRole("button", { name: "外部の内容と見比べる" }).click();
+  const preview = await findControl((frame) =>
+    frame.locator(".ds-preview .ds-legend"),
+  );
+  // The modal can be narrow enough for inline mode even on a wide workspace.
+  const previewLegend = await preview.evaluate((el) => ({
+    inline: !!el.parentElement.querySelector(".ds-editors.ds-inline"),
+    addition: getComputedStyle(el.querySelector(".ds-key-add")).backgroundColor,
+    paragraphDeletion: !!el.querySelector(".ds-key-del.ds-key-whole")
+      .offsetWidth,
+  }));
+  assert.equal(previewLegend.addition, alternate.text[1]);
+  assert.equal(previewLegend.paragraphDeletion, !previewLegend.inline);
+  await preview.press("Escape");
   await page.evaluate(async () => {
     const v = current(),
       s = v.session;
@@ -382,10 +427,22 @@ try {
     await page.screenshot({ path: join(root, "view.png") });
   await page.setViewportSize({ width: 700, height: 700 });
   await page.waitForSelector(".ds-inline .ds-removed");
+  if (process.env.DIFF_SCREENSHOT)
+    await page
+      .locator(".ds-header:visible")
+      .screenshot({ path: join(root, "narrow.png") });
   assert.ok(
     await page.evaluate(() => {
       const labels = target.labels;
+      const legend = target.contentEl.querySelector(".ds-legend");
+      const removed = target.contentEl.querySelector(".ds-removed");
+      const deletion = getComputedStyle(legend.querySelector(".ds-key-del"));
       return (
+        legend.clientWidth >= legend.scrollWidth &&
+        !legend.querySelector(".ds-key-del.ds-key-whole").offsetWidth &&
+        deletion.textDecorationLine === "line-through" &&
+        deletion.backgroundColor ===
+          getComputedStyle(removed).backgroundColor &&
         !labels.firstElementChild.offsetWidth &&
         labels.lastElementChild.offsetWidth === labels.offsetWidth
       );
