@@ -17,7 +17,7 @@
     "typescript-eslint": "^8.76.0"
   },
   "name": "diff-studio",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "scripts": {
     "build": "tsc --noEmit && node build.mjs",
     "dev": "node build.mjs",
