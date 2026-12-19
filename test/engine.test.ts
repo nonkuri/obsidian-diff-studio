@@ -51,6 +51,25 @@ const cases: [string, string, string[][]][] = [
 ];
 for (const [a, b, want] of cases)
   test(a, () => assert.deepEqual(spans(a, b), want));
+test("全角・半角の縦線で指定したルビは読みだけの変更でも全体をまとめる", () => {
+  for (const bar of ["｜", "|"]) {
+    const before = bar + "ひかり《明かり》";
+    const after = bar + "ひかり《灯り》";
+    const line = (ruby: string) => "窓の外から" + ruby + "が差し込んできた。";
+    assert.deepEqual(spans(line(before), line(after)), [[before, after]]);
+    assert.deepEqual(spans(line(before), line(after), { ruby: false }), [
+      ["明かり", "灯り"],
+    ]);
+  }
+});
+test("ルビの前にある表の区切りを変更範囲に含めない", () => {
+  for (const bar of ["｜", "|"]) {
+    const cell = (ruby: string) => "| 例 | " + ruby + "が差し込んできた。 |";
+    const before = bar + "ひかり《明かり》";
+    const after = bar + "ひかり《灯り》";
+    assert.deepEqual(spans(cell(before), cell(after)), [[before, after]]);
+  }
+});
 test("段落の対応と結合", () => {
   const r = compare(
     "雨が降っていた。\n「はい」\n「何？」",

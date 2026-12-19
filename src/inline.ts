@@ -118,7 +118,7 @@ function units(g: string[], ruby: boolean) {
   let at = 0,
     i = 0;
   for (const m of text.matchAll(
-    /…{2,}|―{2,}|[！？]+\u3000?|｜[^《》\n]+《[^《》\n]+》|(?<![\p{Script=Han}々])[\p{Script=Han}々]+《[^《》\n]+》|《《[^《》\n]+》》/gu,
+    /…{2,}|―{2,}|[！？]+\u3000?|[｜|][^｜|《》\n]+《[^《》\n]+》|(?<![\p{Script=Han}々])[\p{Script=Han}々]+《[^《》\n]+》|《《[^《》\n]+》》/gu,
   )) {
     if (!ruby && m[0].includes("《")) continue;
     while (at < m.index) at += g[i++].length;
