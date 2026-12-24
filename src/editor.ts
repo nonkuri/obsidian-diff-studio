@@ -58,7 +58,8 @@ export class PairEditor {
   private result?: Result;
   private activeIme = false;
   private pads = new Map<number, number>();
-  private measureFrame = 0;
+  private alignQueued = false;
+  private estimated = false;
   private pendingLeft?: string;
   constructor(
     private host: HTMLElement,
@@ -111,7 +112,12 @@ export class PairEditor {
             ...defaultKeymap,
           ]),
           EditorView.updateListener.of((update) => {
-            if (update.heightChanged || update.geometryChanged) this.align();
+            if (
+              update.heightChanged ||
+              update.geometryChanged ||
+              update.viewportChanged
+            )
+              this.align();
           }),
         ],
         dispatchTransactions: (trs, v) => {
@@ -148,6 +154,8 @@ export class PairEditor {
         const y = view.scrollDOM.scrollTop;
         if (Math.abs(other.scrollTop - y) > 1) {
           other.scrollTop = y;
+          // Measure the lines entering the other side before this frame paints.
+          this[left ? "right" : "left"].requestMeasure();
         }
       });
       container.addEventListener("mouseover", (e) => {
@@ -316,6 +324,7 @@ export class PairEditor {
     const r = this.result;
     if (!r || this.applied !== this.generation || this.disposed) return;
     this.pads.clear();
+    this.estimated = false;
     for (const side of sides) {
       const v = this[side];
       const data = decorate(
@@ -348,12 +357,14 @@ export class PairEditor {
       this.aligning ||
       this.inline ||
       this.disposed ||
-      this.measureFrame ||
+      this.alignQueued ||
       this.applied !== this.generation
     )
       return;
-    this.measureFrame = window.requestAnimationFrame(() => {
-      this.measureFrame = 0;
+    this.alignQueued = true;
+    // A microtask runs after CodeMirror measures lines but before the next paint.
+    queueMicrotask(() => {
+      this.alignQueued = false;
       const r = this.result;
       if (
         this.inline ||
@@ -365,59 +376,93 @@ export class PairEditor {
         return;
       this.aligning = true;
       try {
-        const pads = new Map<number, number>(),
-          marks: { left: Range<Decoration>[]; right: Range<Decoration>[] } = {
-            left: [],
-            right: [],
-          };
-        let delta = 0,
-          changed = false;
-        const point = (i: number, l: number, b: number, last = false) => {
-          const top = (v: EditorView, p: number) =>
-            last ? v.contentHeight : v.lineBlockAt(p).top;
-          const d = top(this.left, l) - top(this.right, b) + delta;
-          const previous = this.pads.get(i) ?? 0;
-          // lineBlockAt includes a leading widget in the block. Its top precedes that widget.
-          const amount = last ? previous + d : d;
-          if (Math.abs(amount) >= 0.5) {
-            pads.set(i, amount);
-            const side = amount > 0 ? "right" : "left";
-            marks[side].push(
-              Decoration.widget({
-                widget: new Spacer(Math.abs(amount)),
-                block: true,
-                side: last ? 1 : -1,
-              }).range(side === "left" ? l : b),
-            );
-          }
-          if (Math.abs((pads.get(i) ?? 0) - previous) >= 0.5) changed = true;
-          delta += previous - (pads.get(i) ?? 0);
-        };
-        r.rows.forEach((row, i) => {
-          if (row.left.length && row.right.length)
-            point(
-              i,
-              this.left.state.doc.line(row.left[0]).from,
-              this.right.state.doc.line(row.right[0]).from,
-            );
-        });
-        point(
-          r.rows.length,
-          this.left.state.doc.length,
-          this.right.state.doc.length,
-          true,
-        );
-        if (changed) {
-          this.pads = pads;
-          for (const side of sides)
-            this[side].dispatch({
-              effects: pad.of(Decoration.set(marks[side], true)),
-            });
-        }
+        // New spacers can move unmeasured lines into view, so check them as well.
+        let changed = true;
+        for (let pass = 0; changed && pass < 4; pass++)
+          changed = this.placeSpacers(r);
+        if (changed) this.right.requestMeasure({ read: () => this.align() });
       } finally {
         this.aligning = false;
       }
     });
+  }
+  private placeSpacers(r: Result) {
+    // This public call completes any pending measurement. Comparing one measured
+    // side with one estimated side would make the spacers oscillate.
+    for (const side of sides) this[side].elementAtHeight(0);
+    const { left, right } = this;
+    const points = r.rows.flatMap((row, i) =>
+      row.left.length && row.right.length
+        ? [
+            {
+              i,
+              l: left.state.doc.line(row.left[0]).from,
+              b: right.state.doc.line(row.right[0]).from,
+            },
+          ]
+        : [],
+    );
+    type Point = (typeof points)[number];
+    const within = (v: EditorView, p: number) =>
+      p >= v.viewport.from && p <= v.viewport.to;
+    const both = ({ l, b }: Point) => within(left, l) && within(right, b);
+    const either = ({ l, b }: Point) => within(left, l) || within(right, b);
+    // Heights outside the viewport are estimates, and changing a spacer there
+    // changes the estimate. After the first pass, keep those spacers and absorb
+    // their error at the first measured row.
+    const live = !this.estimated
+      ? () => true
+      : points.some(both)
+        ? both
+        : either;
+    const pads = new Map<number, number>(),
+      marks: { left: Range<Decoration>[]; right: Range<Decoration>[] } = {
+        left: [],
+        right: [],
+      };
+    const add = (side: Side, at: number, height: number, end = false) =>
+      marks[side].push(
+        Decoration.widget({
+          widget: new Spacer(height),
+          block: true,
+          side: end ? 1 : -1,
+        }).range(at),
+      );
+    let delta = 0,
+      changed = false;
+    for (const point of points) {
+      const { i, l, b } = point;
+      const previous = this.pads.get(i) ?? 0;
+      // lineBlockAt includes a leading widget in the block. Its top precedes that widget.
+      let amount = live(point)
+        ? left.lineBlockAt(l).top - right.lineBlockAt(b).top + delta
+        : previous;
+      if (Math.abs(amount) < 0.5) amount = 0;
+      if (amount) {
+        pads.set(i, amount);
+        if (amount > 0) add("right", b, amount);
+        else add("left", l, -amount);
+      }
+      if (Math.abs(amount - previous) >= 0.5) changed = true;
+      delta += previous - amount;
+    }
+    const end = r.rows.length,
+      previous = this.pads.get(end) ?? 0,
+      amount = previous + left.contentHeight - right.contentHeight + delta;
+    if (Math.abs(amount - previous) >= 0.5) changed = true;
+    // Keep both widgets, even when empty, so that the estimate is stable.
+    pads.set(end, amount);
+    add("left", left.state.doc.length, Math.max(0, -amount), true);
+    add("right", right.state.doc.length, Math.max(0, amount), true);
+    this.estimated = true;
+    if (changed) {
+      this.pads = pads;
+      for (const side of sides)
+        this[side].dispatch({
+          effects: pad.of(Decoration.set(marks[side], true)),
+        });
+    }
+    return changed;
   }
   navigate(direction: number) {
     const r = this.result;
@@ -493,7 +538,6 @@ export class PairEditor {
   destroy() {
     this.disposed = true;
     this.invalidate();
-    window.cancelAnimationFrame(this.measureFrame);
     this.session?.listeners.delete(this.onSession);
     if (this.activeIme) this.session?.composition(false, this);
     this.observer.disconnect();
