@@ -19,6 +19,7 @@ import {
   type Side,
 } from "./paint";
 import { EditSession, patchText } from "./session";
+import { FollowScroll } from "./scroll";
 import type { Options } from "./options";
 
 declare const WORKER_CODE: string;
@@ -61,6 +62,7 @@ export class PairEditor {
   private alignQueued = false;
   private estimated = false;
   private pendingLeft?: string;
+  private scroll?: FollowScroll;
   constructor(
     private host: HTMLElement,
     base: string,
@@ -240,6 +242,11 @@ export class PairEditor {
       });
     this.schedule(0);
   }
+  followScroll(normal?: EditorView) {
+    if (normal === this.scroll?.normal) return;
+    this.scroll?.destroy();
+    this.scroll = normal ? new FollowScroll(normal, this.right) : undefined;
+  }
   configure(o: Options) {
     const before = this.options;
     this.options = o;
@@ -351,6 +358,7 @@ export class PairEditor {
       this.ruler.append(mark);
     });
     this.align();
+    this.scroll?.redraw();
   }
   private align() {
     if (
@@ -537,6 +545,7 @@ export class PairEditor {
   }
   destroy() {
     this.disposed = true;
+    this.followScroll();
     this.invalidate();
     this.session?.listeners.delete(this.onSession);
     if (this.activeIme) this.session?.composition(false, this);

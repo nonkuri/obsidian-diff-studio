@@ -11,6 +11,7 @@ import { EditSession, type Storage } from "./session";
 import { loadOptions, editorText, type Options } from "./options";
 import { VersionResolver } from "./versions";
 import { DiffView, TYPE } from "./view";
+import { rememberScroll, sourceEditor } from "./scroll";
 import { StudioSettings } from "./settings";
 import { ask, choose, run } from "./dialogs";
 
@@ -156,6 +157,8 @@ export default class Studio extends Plugin {
     );
     const modes = () => {
       for (const [file, s] of this.sessions) run(() => this.syncMode(file, s));
+      // The visible editor can change while the session stays in follow mode.
+      for (const view of this.views) view.syncScroll();
     };
     this.registerEvent(w.on("layout-change", modes));
     this.registerEvent(w.on("file-open", modes));
@@ -228,6 +231,12 @@ export default class Studio extends Plugin {
         (m): m is MarkdownView => m instanceof MarkdownView && m.file === file,
       );
   }
+  scrollSource(file: TFile) {
+    const editors = this.markdown(file).map(sourceEditor);
+    return (
+      editors.find((v) => v?.scrollDOM.clientHeight) ?? editors.find((v) => v)
+    );
+  }
   async syncMode(file: TFile, s: EditSession) {
     if (this.closing || s.switching || s.composing) return;
     const read = () => this.markdown(file)[0]?.editor.getValue();
@@ -239,6 +248,15 @@ export default class Studio extends Plugin {
           s.refresh();
           for (const view of this.views) if (view.file === file) view.refresh();
         } else if (read() === undefined) await this.syncMode(file, s);
+      } else if (
+        value &&
+        !s.text &&
+        this.markdown(file).length === 1 &&
+        editorText(value) === editorText(s.disk)
+      ) {
+        // A split can announce its layout before the MarkdownView loads.
+        // Loading the saved draft need not fire an editor-change event.
+        s.follow(value);
       }
     } else if (s.following) {
       await s.leaveFollow(
@@ -365,6 +383,7 @@ export default class Studio extends Plugin {
   }
   async open(file: TFile, base: TFile, leaf?: WorkspaceLeaf) {
     if (file === base) throw Error("同じファイルは選択できません");
+    rememberScroll(this.scrollSource(file));
     const w = this.app.workspace,
       target = leaf ?? w.getLeaf("tab");
     await target.setViewState({

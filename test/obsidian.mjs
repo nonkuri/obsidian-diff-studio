@@ -530,6 +530,143 @@ try {
     await long.session.flush();
     long.leaf.detach();
   });
+  await page.evaluate(async () => {
+    studio.options.fold = false;
+    studio.options.displayMode = "split";
+    await studio.update();
+    const lines = Array.from(
+      { length: 360 },
+      (_, i) => i + "折り返す長い段落です。".repeat(1 + (i % 6) * 2),
+    );
+    const removed = Array.from({ length: 60 }, (_, i) => "削除した段落" + i);
+    window.draft = await app.vault.create("同期 ver002.md", lines.join("\n"));
+    await app.vault.create(
+      "同期 ver001.md",
+      lines.toSpliced(24, 0, ...removed).join("\n"),
+    );
+    await app.workspace.getLeaf("tab").openFile(draft);
+    window.normal = () => studio.markdown(draft)[0].editor;
+    window.middle = (view) => {
+      const dom = view.scrollDOM;
+      const y = dom.getBoundingClientRect().top + dom.clientHeight / 2;
+      const block = view.elementAtHeight(y - view.documentTop);
+      return view.state.doc.lineAt(block.from).number;
+    };
+  });
+  // Let both CodeMirror's viewport measurements and any return scroll events settle.
+  const settle = () =>
+    page.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise(requestAnimationFrame);
+    });
+  const checkScroll = async () => {
+    await settle();
+    const [source, target] = await page.evaluate(() => [
+      middle(normal().cm),
+      middle(comparison.editor.right),
+    ]);
+    assert.ok(
+      Math.abs(source - target) <= 1,
+      `Different paragraphs: ${source} and ${target}`,
+    );
+    return source;
+  };
+  await settle();
+  await page.evaluate(() => normal().scrollTo(null, 4500));
+  await settle();
+  const start = await page.evaluate(() => middle(normal().cm));
+  assert.ok(start > 60);
+  await page.evaluate(async () => {
+    await studio.previous(draft);
+    window.comparison = [...studio.views].at(-1);
+  });
+  await page.waitForFunction(
+    () => comparison.editor.result && comparison.session.following,
+  );
+  await settle();
+  assert.ok(
+    Math.abs(
+      (await page.evaluate(() => middle(comparison.editor.right))) - start,
+    ) <= 1,
+  );
+  const baseLine = await page.evaluate(() => middle(comparison.editor.left));
+  assert.ok(
+    Math.abs(baseLine - 60 - start) <= 1,
+    `Base at ${baseLine}, draft at ${start}`,
+  );
+  await page.evaluate(() => {
+    comparison.editor.right.scrollDOM.scrollTop = 12000;
+  });
+  await settle();
+  const moved = await page.evaluate(() => middle(comparison.editor.right));
+  assert.ok(moved > start + 10);
+  await page.evaluate(() =>
+    app.workspace.revealLeaf(studio.markdown(draft)[0].leaf),
+  );
+  await settle();
+  assert.ok(
+    Math.abs((await page.evaluate(() => middle(normal().cm))) - moved) <= 1,
+  );
+  await page.evaluate(async () => {
+    await studio.closeEditors(draft);
+    await app.workspace.revealLeaf(comparison.leaf);
+    await app.workspace
+      .createLeafBySplit(comparison.leaf, "vertical")
+      .openFile(draft);
+  });
+  await page.waitForFunction(
+    () =>
+      comparison.session.following &&
+      comparison.editor.right.state.doc.lines === 360 &&
+      comparison.editor.applied === comparison.editor.generation &&
+      comparison.editor.right.scrollDOM.clientHeight &&
+      normal().cm.scrollDOM.clientHeight,
+  );
+  await settle();
+  await page.evaluate(() => normal().scrollTo(null, 6200));
+  const forward = await checkScroll();
+  assert.ok(forward > 60);
+  await page.evaluate(() => {
+    comparison.editor.left.scrollDOM.scrollTop = 4100;
+  });
+  const reverse = await checkScroll();
+  assert.ok(reverse < forward - 10);
+  await page.evaluate(async () => {
+    studio.options.displayMode = "inline";
+    await studio.update();
+  });
+  await settle();
+  await page.evaluate(() => {
+    comparison.editor.right.scrollDOM.scrollTop = 10000;
+  });
+  assert.ok((await checkScroll()) > reverse + 10);
+  assert.deepEqual(await page.evaluate(() => normal().getCursor()), {
+    line: 0,
+    ch: 0,
+  });
+  await page.evaluate(() =>
+    normal().scrollTo(null, normal().cm.scrollDOM.scrollHeight),
+  );
+  await settle();
+  assert.ok(
+    await page.evaluate(() => {
+      const dom = comparison.editor.right.scrollDOM;
+      return Math.abs(dom.scrollTop + dom.clientHeight - dom.scrollHeight) <= 1;
+    }),
+  );
+  await page.evaluate(() => normal().scrollTo(null, 0));
+  await settle();
+  assert.equal(
+    await page.evaluate(() => comparison.editor.right.scrollDOM.scrollTop),
+    0,
+  );
+  await page.evaluate(async () => {
+    await studio.closeEditors(draft);
+    comparison.leaf.detach();
+    studio.options.displayMode = "auto";
+    studio.options.fold = true;
+    await studio.update();
+  });
+  console.log("Follow scroll across tabs, split panes and inline view OK");
   const bom = "書式 ver002.md";
   const formatted = "\uFEFF---\r\ntitle: 猫\r\n---\r\n　か\u3099く  \r\n";
   writeFileSync(join(vault, bom), formatted);

@@ -214,6 +214,13 @@ export class DiffView extends ItemView {
         : this.plugin.previous(f);
     return this.plugin.openLatest(file, open);
   }
+  syncScroll() {
+    this.editor?.followScroll(
+      this.file && this.session?.following
+        ? this.plugin.scrollSource(this.file)
+        : undefined,
+    );
+  }
   refresh() {
     if (!this.ready || !this.file || !this.base || !this.session) return;
     const f = this.file,
@@ -222,6 +229,7 @@ export class DiffView extends ItemView {
       p = this.plugin,
       v = this.app.vault;
     const series = p.series(f);
+    this.syncScroll();
     const row = this.controls;
     row.empty();
     const position = series.series.length
