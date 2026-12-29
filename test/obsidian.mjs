@@ -287,6 +287,40 @@ try {
     await page.locator(".ds-left .cm-content").getAttribute("contenteditable"),
     "false",
   );
+  // Exercise CodeMirror's copy handler without changing the system clipboard.
+  const copySelection = () =>
+    page.evaluate(() => {
+      const clipboardData = new DataTransfer();
+      document.activeElement.dispatchEvent(
+        new ClipboardEvent("copy", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData,
+        }),
+      );
+      return clipboardData.getData("text/plain");
+    });
+  const word = await page
+    .locator(".ds-left .ds-change")
+    .filter({ hasText: "昨日" })
+    .boundingBox();
+  const y = word.y + word.height / 2;
+  await page.mouse.move(word.x + 1, y);
+  await page.mouse.down();
+  await page.mouse.move(word.x + word.width - 1, y, { steps: 5 });
+  await page.mouse.up();
+  assert.equal(await page.evaluate(() => getSelection().toString()), "昨日");
+  assert.equal(await copySelection(), "昨日");
+  await page.keyboard.press("Shift+ArrowRight");
+  assert.equal(await copySelection(), "昨日学");
+  await page.keyboard.press("ControlOrMeta+a");
+  assert.equal(await copySelection(), readFileSync(join(vault, a), "utf8"));
+  await page.keyboard.press("Backspace");
+  await page.keyboard.insertText("書き込み禁止");
+  assert.equal(
+    await page.evaluate(() => current().editor.left.state.doc.toString()),
+    readFileSync(join(vault, a), "utf8"),
+  );
   await page.locator(".ds-right .cm-content").click();
   await page.keyboard.press("Control+End");
   await page.keyboard.insertText("追加");
@@ -386,8 +420,18 @@ try {
   assert.ok(
     await page.evaluate(() => [...studio.views][0].editor.right.state.readOnly),
   );
+  await page.evaluate(() =>
+    app.workspace.revealLeaf([...studio.views][0].leaf),
+  );
+  await page.locator(".ds-right .cm-content:visible").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  assert.equal(
+    await copySelection(),
+    readFileSync(join(vault, "章 ver003.md"), "utf8"),
+  );
   await page.evaluate(async () => {
     const v = [...studio.views][1];
+    await app.workspace.revealLeaf(v.leaf);
     window.target = v;
     v.editor.right.dispatch({ changes: { from: 0, insert: "直前の編集" } });
     await app.workspace.getLeaf("tab").openFile(v.file);

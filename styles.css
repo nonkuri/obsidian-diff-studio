@@ -159,6 +159,10 @@
   padding: 12px 8px;
   caret-color: var(--caret-color, var(--text-normal));
 }
+.ds-editors .cm-content[contenteditable="false"] {
+  user-select: text;
+  cursor: text;
+}
 .ds-editors .cm-gutters {
   background: var(--background-primary-alt);
   border: none;

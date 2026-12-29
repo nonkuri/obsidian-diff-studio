@@ -95,6 +95,8 @@ export class PairEditor {
           padding,
           EditorView.contentAttributes.of({
             "aria-label": left ? "基準版" : "比較対象",
+            // Keep keyboard selection and copy available when contenteditable is false.
+            tabindex: "0",
           }),
           keymap.of([
             ...(!left
